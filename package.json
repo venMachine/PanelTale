@@ -6,22 +6,43 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:dev": "tsx scripts/dev-db.ts",
+    "db:push": "prisma db push",
+    "db:generate": "prisma generate",
+    "worker": "tsx scripts/worker.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "visuals:hero": "tsx scripts/hero-contact-sheet.ts",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/s3-request-presigner": "^3.1186.0",
+    "@prisma/client": "^6.19.3",
+    "nanoid": "^6.0.2",
+    "next": "15.5.29",
+    "next-intl": "^4.17.1",
+    "pg-boss": "^10.4.2",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "next": "15.5.29"
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "^5",
-    "@types/node": "^20",
+    "@eslint/eslintrc": "^3",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22.20.7",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@tailwindcss/postcss": "^4",
-    "tailwindcss": "^4",
+    "dotenv": "^18.0.10",
+    "embedded-postgres": "^17.12.0-beta.19",
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
-    "@eslint/eslintrc": "^3"
+    "prisma": "^6.19.3",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

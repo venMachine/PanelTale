@@ -1,0 +1,287 @@
+// PanelTale — схема БД.
+// Деньги храним в минорных единицах (копейки / центы), чтобы не ловить ошибки округления.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProductKind {
+  DIGITAL
+  PRINT
+}
+
+enum Currency {
+  RUB
+  USD
+}
+
+enum OrderStatus {
+  DRAFT // визард заполняется
+  PREVIEW_QUEUED // ждёт генерации обложки и стр. 1
+  PREVIEW_READY // бесплатное превью готово
+  PAYMENT_PENDING
+  PAID
+  GENERATING // генерация закрытых страниц после оплаты
+  READY // книга и PDF готовы
+  SENT_TO_PRINT
+  PRINTED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+  FAILED
+}
+
+enum GenerationKind {
+  TEXT_STORY
+  TEXT_STORYBOARD
+  CHARACTER_SHEET
+  PANEL
+  COVER
+  SITE_VISUAL // визуалы лендинга, не привязаны к заказу
+}
+
+enum GenerationStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum PaymentProvider {
+  YOOKASSA
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  CANCELED
+  REFUNDED
+}
+
+model User {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  createdAt DateTime  @default(now())
+  orders    Order[]
+  sessions  Session[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model LoginToken {
+  id        String    @id @default(cuid())
+  email     String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model Order {
+  id           String       @id @default(cuid())
+  // Гость до оплаты: доступ по секретному токену в httpOnly-cookie.
+  guestToken   String       @unique
+  userId       String?
+  user         User?        @relation(fields: [userId], references: [id])
+  status       OrderStatus  @default(DRAFT)
+  locale       String // язык сайта: ru | en | zh
+  dialogLocale String // язык реплик в комиксе
+  occasion     String // id из src/occasions
+  styleId      String // id из src/styles
+  productKind  ProductKind?
+  priceMinor   Int?
+  currency     Currency?
+  // Посвящение
+  dedicationTo   String?
+  dedicationFrom String?
+  dedicationText String?
+  giftDate       DateTime?
+  // Сюжет: ответы на вопросы повода + свой текст
+  storyAnswers Json?
+  storyText    String?
+  storyJson    Json? // сценарий от LLM
+  // Где посетитель был при оформлении (для аудита правила печати)
+  countryCode String?
+  clientIp    String?
+  // Публичная ссылка на онлайн-книгу для получателя
+  shareSlug  String?   @unique
+  pdfKey     String?
+  coverKey   String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  paidAt     DateTime?
+
+  characters  Character[]
+  pages       Page[]
+  generations Generation[]
+  payments    Payment[]
+  shipment    Shipment?
+  consents    Consent[]
+  statusLog   OrderStatusLog[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderStatusLog {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  actor     String? // system | admin email
+  createdAt DateTime    @default(now())
+}
+
+model Character {
+  id              String    @id @default(cuid())
+  orderId         String
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  position        Int // 0..3
+  name            String
+  role            String? // «мама», «лучший друг»…
+  description     String? // если без фото — словесный портрет
+  photoKeys       String[] // исходные фото, удаляются после листа персонажа
+  photosDeletedAt DateTime?
+  sheetKey        String? // лист персонажа — референс во всех кадрах
+  createdAt       DateTime  @default(now())
+
+  @@unique([orderId, position])
+}
+
+model Page {
+  id       String  @id @default(cuid())
+  orderId  String
+  order    Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  number   Int // 0 = обложка, 1..N = страницы сюжета
+  layoutId String // id раскладки из конфига стиля
+  locked   Boolean @default(true) // закрыта до оплаты (кроме 0 и 1)
+  renderKey String? // собранная страница с пузырями (веб)
+  panels   Panel[]
+
+  @@unique([orderId, number])
+}
+
+model Panel {
+  id           String   @id @default(cuid())
+  pageId       String
+  page         Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  slot         Int // номер ячейки в раскладке
+  sceneDesc    String // описание сцены (для промпта)
+  characterIds String[] // какие герои в кадре
+  bubbles      Json // [{kind, speaker, text, anchor, x, y}]
+  imageKey     String?
+  version      Int      @default(0)
+  regenCount   Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([pageId, slot])
+}
+
+model Generation {
+  id          String           @id @default(cuid())
+  orderId     String?
+  order       Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  kind        GenerationKind
+  targetId    String? // panelId / characterId
+  model       String
+  status      GenerationStatus @default(QUEUED)
+  attempts    Int              @default(0)
+  costRub     Decimal          @default(0) @db.Decimal(12, 4) // usage.cost_rub
+  error       String?
+  requestMeta Json? // размер, число референсов, без персональных данных
+  createdAt   DateTime         @default(now())
+  finishedAt  DateTime?
+
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+model Payment {
+  id          String          @id @default(cuid())
+  orderId     String
+  order       Order           @relation(fields: [orderId], references: [id])
+  provider    PaymentProvider
+  externalId  String          @unique
+  status      PaymentStatus   @default(PENDING)
+  amountMinor Int
+  currency    Currency
+  email       String
+  raw         Json?
+  createdAt   DateTime        @default(now())
+  paidAt      DateTime?
+
+  @@index([paidAt])
+}
+
+// Идемпотентность вебхуков
+model WebhookEvent {
+  id         String   @id // provider:eventId
+  receivedAt DateTime @default(now())
+}
+
+model Shipment {
+  id             String    @id @default(cuid())
+  orderId        String    @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  recipientName  String
+  phone          String
+  countryCode    String
+  city           String
+  cdekCityCode   Int?
+  cdekPvzCode    String? // пункт выдачи
+  address        String?
+  costRub        Decimal?  @db.Decimal(12, 2) // расчёт СДЭК, идёт в себестоимость
+  etaDaysMin     Int?
+  etaDaysMax     Int?
+  trackingNumber String?
+  sentToPrintAt  DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+model Consent {
+  id          String   @id @default(cuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind        String // photo_processing | offer
+  textVersion String
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+}
+
+// Цены и настройки, редактируемые в админке
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// Лимит бесплатных превью
+model PreviewQuota {
+  id        String   @id @default(cuid())
+  subject   String // ip:1.2.3.4 | guest:xxx
+  createdAt DateTime @default(now())
+
+  @@index([subject, createdAt])
+}
+
+// Флаги уже отправленных уведомлений (например, порог дохода самозанятого)
+model AlertSent {
+  key    String   @id // npd-2000000-2026
+  sentAt DateTime @default(now())
+}
