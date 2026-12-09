@@ -30,8 +30,15 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files (the example is committed)
+.env
+.env.local
+.env.*
+!.env.example
+
+# local data and uploaded files
+.data/
+/storage
 
 # vercel
 .vercel
