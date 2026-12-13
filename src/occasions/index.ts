@@ -92,6 +92,13 @@ export const OCCASIONS: Occasion[] = [
     questions: [Q.loves, Q.funny, Q.wish],
   },
   {
+    id: "christmas",
+    name: { ru: "Рождество", en: "Christmas", zh: "圣诞节" },
+    plotTemplate:
+      "A Christmas Eve adventure in a snowy town: the heroes prepare a heartfelt surprise, solve a small festive mishap together and finish with a warm celebration by the decorated tree.",
+    questions: [Q.loves, Q.funny, Q.wish],
+  },
+  {
     id: "valentines",
     name: { ru: "14 февраля", en: "Valentine's Day", zh: "情人节" },
     plotTemplate:
