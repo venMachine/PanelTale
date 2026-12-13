@@ -1,0 +1,311 @@
+{
+  "lang": "English",
+  "seo": {
+    "title": "PanelTale: a personalised comic book starring your loved ones",
+    "description": "A comic book about someone you love, created from your photos and stories in manga, superhero, watercolour fairy-tale or webtoon style. The cover and first page are free."
+  },
+  "nav": {
+    "sections": "Sections",
+    "styles": "Styles",
+    "how": "How it works",
+    "prices": "Prices",
+    "faq": "Questions",
+    "menu": "Menu",
+    "language": "Site language"
+  },
+  "hero": {
+    "title": "Your story —\nin a real\ncomic book",
+    "lead": "We’ll create a personalized comic from your photos and stories, and print it as a book",
+    "primary": "Create your comic",
+    "secondary": "Explore the styles",
+    "note": "Cover and first page — free",
+    "imageAlt": "Hands passing an open comic book, with illustrated heroes reaching toward the recipient"
+  },
+  "occasions": {
+    "title": "Choose the occasion",
+    "lead": "The occasion shapes the story. An anniversary becomes the story of how you met; for a child, it becomes a kind fairy tale where they help their friends.",
+    "items": {
+      "birthday": "Birthday",
+      "anniversary": "Anniversary",
+      "newyear": "New Year",
+      "christmas": "Christmas",
+      "valentines": "Valentine’s Day",
+      "feb23": "February 23",
+      "march8": "March 8",
+      "kids": "For a child",
+      "other": "Another occasion"
+    },
+    "hints": {
+      "birthday": "An adventure that ends with a surprise celebration",
+      "anniversary": "Your story from the day you met to today",
+      "newyear": "Save the celebration before midnight",
+      "christmas": "Decorate the tree and prepare a surprise before the guests arrive",
+      "valentines": "A romantic comedy where nothing goes to plan",
+      "feb23": "A mission where the hero comes through for loved ones",
+      "march8": "A spring story about the heroine and a surprise for her",
+      "kids": "A kind fairy tale where the child becomes who they dream of being",
+      "other": "A story based on your own account"
+    }
+  },
+  "wizard": {
+    "steps": {
+      "occasion": "Occasion",
+      "style": "Style",
+      "heroes": "Heroes",
+      "story": "Story",
+      "preview": "Preview"
+    },
+    "progressLabel": "Book creation steps",
+    "progress": "Step {current} of {total}: {name}",
+    "next": "Continue",
+    "back": "Back",
+    "backToStory": "Back to the story"
+  },
+  "create": {
+    "occasion": {
+      "pageTitle": "Choose the occasion | PanelTale",
+      "title": "Choose the occasion",
+      "lead": "Choose the event and we’ll suggest a story. You can change the occasion before paying.",
+      "groupLabel": "Comic book occasion",
+      "previewLabel": "Sample cover",
+      "previewAlt": "Sample illustration for {name}",
+      "chapter": "Occasion {number}",
+      "selected": "You selected: {name}",
+      "next": "Choose a style",
+      "note": "The cover and first page are free"
+    },
+    "style": {
+      "title": "Choose an illustration style",
+      "lead": "These covers feature invented characters. Your book will star your own people.",
+      "groupLabel": "Illustration style",
+      "chapter": "Style {number}",
+      "selected": "You selected: {name}",
+      "hint": "You can change the style before paying. The cover and first page are free."
+    },
+    "heroes": {
+      "title": "Who are the main characters?",
+      "lead": "Up to four people. Add 1–3 photos of each person or a few words about their appearance.",
+      "castLabel": "Book characters",
+      "demo": {
+        "masha": "Masha",
+        "sasha": "Sasha",
+        "wife": "My wife",
+        "me": "Me"
+      },
+      "add": "Add a character (2 left)",
+      "heroLabel": "Character {number}",
+      "photoCount": "1–3 photos",
+      "name": "Name",
+      "relation": "Who is this person to you?",
+      "photosFor": "Photos of {name}",
+      "photoAdded": "Photo {number} added",
+      "addPhotoNumber": "Add photo {number}",
+      "photoReady": "Photo added",
+      "addPhoto": "Add a photo",
+      "appearance": "Or describe their appearance",
+      "appearancePlaceholder": "A ginger bob, freckles, always wears a yellow scarf",
+      "remove": "Remove character",
+      "bookmark": "Bookmark",
+      "selectedStyle": "Selected style",
+      "bookmarkHint": "This is how your characters will be illustrated in the book.",
+      "consent": "I consent to photo processing to create the book. Original photos will be deleted once the characters are drawn.",
+      "consentLink": "About photo consent"
+    },
+    "story": {
+      "title": "Tell your story",
+      "lead": "Answer a few questions or choose “Write it for me”. You can edit every frame later.",
+      "next": "Show preview",
+      "questionsLabel": "Story questions",
+      "meeting": "How did you meet?",
+      "likes": "What does she love?",
+      "funny": "A funny moment",
+      "optional": "Optional",
+      "funnyPlaceholder": "A small episode that still makes you smile",
+      "invent": "Write it for me",
+      "storyboard": "Storyboard",
+      "pageCount": "Demo: 8 key scenes",
+      "editFrame": "Edit frame {number}",
+      "dedication": "Dedication",
+      "dedicationHint": "A few personal words on a separate page of the book.",
+      "to": "For",
+      "from": "From",
+      "date": "Gift date",
+      "dedicationText": "Dedication text",
+      "demo": {
+        "meeting": "In our second year at university, in a coffee queue. Sasha spilled a cappuccino on my notes",
+        "likes": "Mountains, Busya the cat and Sunday syrniki",
+        "scene1": "A coffee queue, a cappuccino flies onto the notes",
+        "scene2": "Sasha brings a new set of handwritten notes",
+        "scene3": "The first trip to the mountains",
+        "scene4": "Busya hides in a backpack",
+        "scene5": "A storm on the pass",
+        "scene6": "Syrniki by the campfire",
+        "scene7": "Sasha prepares a surprise",
+        "scene8": "Anniversary: the same coffee shop",
+        "to": "Masha",
+        "from": "Sasha",
+        "dedication": "Five years and not a single boring day"
+      }
+    },
+    "preview": {
+      "title": "Your book is almost ready",
+      "lead": "The cover and first page are free. We’ll draw the remaining pages of the selected length after payment.",
+      "spreadLabel": "Cover and first page",
+      "firstSpread": "Your first spread",
+      "cover": "Cover",
+      "pageOne": "Page 1",
+      "demoTitle": "Masha and Sasha",
+      "coverAlt": "Comic book cover in the {name} style",
+      "panelOneAlt": "The characters meet in a coffee queue",
+      "panelTwoAlt": "Sasha with the spilled cappuccino",
+      "panelThreeAlt": "Masha with her stained notes",
+      "speechOne": "Oh! My notes!",
+      "speechTwo": "I’ll rewrite them. Promise.",
+      "regen": "Redraw this frame",
+      "lockedLabel": "Locked pages",
+      "lockedText": "The remaining pages will appear after payment",
+      "orderCaption": "The finishing touch",
+      "format": "Book format",
+      "email": "Email for your receipt and book link",
+      "pay": "Pay {price}",
+      "offer": "By choosing “Pay”, you accept the",
+      "offerLink": "terms of offer"
+    }
+  },
+  "styles": {
+    "title": "Four illustration styles",
+    "lead": "These covers feature invented characters to show each style. Your book will star your own people.",
+    "imageAlt": "Sample cover in the {name} style",
+    "items": {
+      "manga": {
+        "name": "Manga",
+        "tagline": "Black-and-white ink, screentone and expressive emotion"
+      },
+      "superhero": {
+        "name": "Superheroes",
+        "tagline": "Bold colour, deep shadows and heroic angles"
+      },
+      "fairytale": {
+        "name": "Children’s fairy tale",
+        "tagline": "Soft watercolour and warm light, like a favourite storybook"
+      },
+      "webtoon": {
+        "name": "Webtoon",
+        "tagline": "A colour strip with soft light, like a favourite series"
+      }
+    }
+  },
+  "how": {
+    "title": "How it works",
+    "progress": "{current} of {total}",
+    "steps": {
+      "occasion": {
+        "title": "Choose the occasion and style",
+        "text": "The occasion shapes the plot; the style determines how the characters are drawn."
+      },
+      "heroes": {
+        "title": "Add your heroes",
+        "text": "Up to four people. Add 1–3 photos of each person or a few lines about their appearance: hairstyle, glasses or a favourite jacket."
+      },
+      "story": {
+        "title": "Tell your story",
+        "text": "Answer a few questions: how you met, what they love and what still makes you laugh. Or choose “Write it for me”. You can edit every frame."
+      },
+      "preview": {
+        "title": "Review and pay",
+        "text": "You’ll see the cover and first page for free. After payment, we’ll finish the remaining pages and send you a PDF and a link to the online book for the recipient."
+      }
+    },
+    "source": "Photo or description",
+    "sourceExamples": "Hairstyle, glasses, favourite jacket",
+    "sourceManga": "Dark hair and an open smile",
+    "sourceSuperhero": "Curly hair and glasses",
+    "result": "Comic character",
+    "formats": {
+      "superheroPdf": "Superhero PDF page",
+      "digitalManga": "Digital manga",
+      "onlineWebtoon": "Online webtoon",
+      "pdfLabel": "PDF",
+      "onlineBook": "Online book"
+    }
+  },
+  "examples": {
+    "title": "Examples",
+    "lead": "A demo spread: one story in two styles. Your book will star your own people.",
+    "cta": "Create your comic",
+    "caption": "Example",
+    "mangaAlt": "Sample manga page: two people running across a rooftop with a gift",
+    "superheroAlt": "Sample superhero page: the same two people with a gift",
+    "spreadAlt": "Sample comic-book spread with illustrated panels and character dialogue",
+    "panelCaption": "Let’s go back to where it all began.",
+    "detailCaption": "“This is for you.”",
+    "speech": "“Do you remember this day?”"
+  },
+  "prices": {
+    "title": "Prices",
+    "lead": "See the cover and first page before paying. Pay only if you like them.",
+    "badge": "The main gift",
+    "cta": "Create your comic",
+    "configLabel": "Book options",
+    "styleLabel": "Comic style",
+    "pagesLabel": "Number of pages",
+    "pagesOption": "{count} pages",
+    "selection": "Selected: {style}, {pages} pages",
+    "variable": "Price depends on the number of pages",
+    "from": "from",
+    "print": {
+      "title": "Printed book",
+      "format": "A5 hardcover",
+      "delivery": "CDEK delivery across Russia and the CIS is included",
+      "digital": "The recipient’s PDF and online book are included too"
+    },
+    "digital": {
+      "title": "Digital version",
+      "imageAlt": "Tablet displaying the digital comic book",
+      "format": "The same page count as the printed book",
+      "pdf": "A PDF you can print yourself",
+      "online": "An online book link you can send to the recipient"
+    }
+  },
+  "faq": {
+    "title": "Questions",
+    "items": {
+      "photos": {
+        "q": "What do you do with the photos?",
+        "a": "Photos are used only to draw the characters. We send them to an image-processing service, as explained in the photo-processing consent. Once the character sheets are ready, we delete the original photos. We do not accept photos without your consent."
+      },
+      "likeness": {
+        "q": "Will the heroes look like us?",
+        "a": "This is an illustration in your chosen style, not a photograph. Facial features, hairstyle, glasses and favourite clothes make the characters recognisable. You’ll see the cover and first page before paying and can judge the likeness yourself. Individual frames can be redrawn."
+      },
+      "delivery": {
+        "q": "How long does delivery take?",
+        "a": "It depends on the city. CDEK calculates the delivery time, and we’ll show it at checkout before you pay."
+      },
+      "dialogue": {
+        "q": "Can I edit the characters’ dialogue?",
+        "a": "Yes. You can edit dialogue and captions at the storyboard step. Text is typeset over the artwork in our font, so there won’t be typos baked into the images."
+      },
+      "children": {
+        "q": "Can I make a book about a child?",
+        "a": "Yes, choose “For a child”. A parent or another adult must upload the child’s photos with their consent."
+      },
+      "deliveryContents": {
+        "q": "What arrives after payment?",
+        "a": "We’ll finish the remaining pages and email you a PDF and an online book link. You can forward the link to the recipient. The printed book is sent by CDEK."
+      }
+    }
+  },
+  "final": {
+    "title": "Start with an occasion. See the cover for free",
+    "cta": "Create your comic",
+    "imageAlt": "An open book is passed from one person to another as illustrated heroes step out of its pages"
+  },
+  "footer": {
+    "label": "Documents",
+    "offer": "Terms of offer",
+    "consent": "Photo-processing consent",
+    "privacy": "Privacy policy",
+    "contact": "Contact us"
+  }
+}

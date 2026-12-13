@@ -1,0 +1,186 @@
+<script setup lang="ts">
+withDefaults(defineProps<{ tone?: "ink" | "paper"; compact?: boolean }>(), { tone: "paper", compact: false });
+const { locale, setLocale, t } = useI18n();
+const localePath = useLocalePath();
+const switchLocalePath = useSwitchLocalePath();
+const route = useRoute();
+const languages = [
+  { code: "ru", label: "RU" },
+  { code: "en", label: "EN" },
+  { code: "zh", label: "中文" },
+] as const;
+
+const menuOpen = ref(false);
+const menuRoot = ref<HTMLElement | null>(null);
+const menuButton = ref<HTMLButtonElement | null>(null);
+
+function closeMenu(restoreFocus = false) {
+  if (!menuOpen.value) return;
+  menuOpen.value = false;
+  if (restoreFocus) menuButton.value?.focus();
+}
+
+function onDocumentClick(event: MouseEvent) {
+  if (menuRoot.value && !menuRoot.value.contains(event.target as Node)) closeMenu();
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") closeMenu(true);
+}
+
+watch(
+  () => route.fullPath,
+  () => closeMenu(),
+);
+
+onMounted(() => {
+  document.addEventListener("click", onDocumentClick);
+  document.addEventListener("keydown", onDocumentKeydown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocumentClick);
+  document.removeEventListener("keydown", onDocumentKeydown);
+});
+</script>
+
+<template>
+  <header class="site-header" :class="`site-header--${tone}`">
+    <div class="container site-header__row">
+      <NuxtLink :to="localePath('/')" class="logo">PanelTale</NuxtLink>
+      <nav v-if="!compact" class="nav" :aria-label="t('nav.sections')">
+        <NuxtLink :to="`${localePath('/')}#styles`">{{ t("nav.styles") }}</NuxtLink>
+        <NuxtLink :to="`${localePath('/')}#how`">{{ t("nav.how") }}</NuxtLink>
+        <NuxtLink :to="`${localePath('/')}#prices`">{{ t("nav.prices") }}</NuxtLink>
+        <NuxtLink :to="`${localePath('/')}#faq`">{{ t("nav.faq") }}</NuxtLink>
+      </nav>
+      <div v-if="!compact" ref="menuRoot" class="mobile-menu">
+        <button
+          ref="menuButton"
+          type="button"
+          class="mobile-menu__button"
+          :aria-expanded="menuOpen"
+          aria-controls="mobile-menu-panel"
+          @click="menuOpen = !menuOpen"
+        >{{ t("nav.menu") }}</button>
+        <div v-show="menuOpen" id="mobile-menu-panel" class="mobile-menu__panel">
+          <NuxtLink :to="`${localePath('/')}#styles`" @click="closeMenu()">{{ t("nav.styles") }}</NuxtLink>
+          <NuxtLink :to="`${localePath('/')}#how`" @click="closeMenu()">{{ t("nav.how") }}</NuxtLink>
+          <NuxtLink :to="`${localePath('/')}#prices`" @click="closeMenu()">{{ t("nav.prices") }}</NuxtLink>
+          <NuxtLink :to="`${localePath('/')}#faq`" @click="closeMenu()">{{ t("nav.faq") }}</NuxtLink>
+        </div>
+      </div>
+      <div class="lang" :aria-label="t('nav.language')">
+        <a
+          v-for="language in languages"
+          :key="language.code"
+          :href="switchLocalePath(language.code)"
+          :lang="language.code"
+          :aria-current="locale === language.code ? 'page' : undefined"
+          @click.prevent="setLocale(language.code)"
+        >{{ language.label }}</a>
+      </div>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.site-header {
+  position: relative;
+  z-index: 10;
+}
+.site-header--ink {
+  color: var(--paper);
+}
+.site-header__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s6);
+  min-height: 72px;
+}
+.logo {
+  font: 400 1.375rem/1 var(--font-display);
+  color: inherit;
+  text-decoration: none;
+  margin-right: auto;
+}
+.nav {
+  display: flex;
+  gap: var(--s5);
+}
+.nav a,
+.lang a {
+  color: inherit;
+  text-decoration: none;
+  font-weight: 500;
+}
+.nav a:hover {
+  text-decoration: underline;
+}
+.lang {
+  display: flex;
+  gap: var(--s3);
+  font-size: var(--fs-small);
+}
+.lang a {
+  opacity: 0.7;
+}
+.lang a[aria-current="page"] {
+  opacity: 1;
+  text-decoration: underline;
+}
+.mobile-menu {
+  display: none;
+  position: relative;
+  font-size: var(--fs-small);
+}
+.mobile-menu__button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mobile-menu__button:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 3px;
+}
+.mobile-menu__panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 160px;
+  padding: var(--s3) var(--s4);
+  border: 1px solid currentColor;
+  background: var(--ink);
+  color: var(--paper);
+}
+.mobile-menu__panel a {
+  padding-block: var(--s2);
+  color: inherit;
+  text-decoration: none;
+}
+.mobile-menu__panel a:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
+}
+@media (max-width: 1023px) {
+  .mobile-menu {
+    display: block;
+    position: absolute;
+    right: 132px;
+  }
+  .nav {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .mobile-menu {
+    right: 124px;
+  }
+}
+</style>

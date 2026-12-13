@@ -1,0 +1,311 @@
+{
+  "lang": "中文",
+  "seo": {
+    "title": "PanelTale：以亲友为主角的定制漫画礼物",
+    "description": "根据您的照片和故事，制作以亲友为主角的漫画书，可选日漫、超级英雄、水彩童话或网络漫画风格。封面和第一页免费。"
+  },
+  "nav": {
+    "sections": "页面导航",
+    "styles": "画风",
+    "how": "制作流程",
+    "prices": "价格",
+    "faq": "常见问题",
+    "menu": "菜单",
+    "language": "网站语言"
+  },
+  "hero": {
+    "title": "你的故事，\n成为真正的\n漫画书",
+    "lead": "我们会根据您的照片和故事创作专属漫画，并印制为实体书",
+    "primary": "制作漫画",
+    "secondary": "查看风格",
+    "note": "封面和第一页免费",
+    "imageAlt": "双手递出一本打开的漫画书，书中的角色正向收书人伸出手"
+  },
+  "occasions": {
+    "title": "选择送礼场合",
+    "lead": "场合决定故事。纪念日可以记录相识的过程，为孩子则可以创作一个他帮助朋友的温暖童话。",
+    "items": {
+      "birthday": "生日",
+      "anniversary": "纪念日",
+      "newyear": "新年",
+      "christmas": "圣诞节",
+      "valentines": "情人节",
+      "feb23": "2月23日",
+      "march8": "3月8日",
+      "kids": "送给孩子",
+      "other": "其他场合"
+    },
+    "hints": {
+      "birthday": "一段以惊喜派对收尾的冒险",
+      "anniversary": "记录你们从相识到今天的故事",
+      "newyear": "在午夜前拯救节日庆典",
+      "christmas": "在客人到来前装饰圣诞树并准备惊喜",
+      "valentines": "一切都不按计划进行的浪漫喜剧",
+      "feb23": "主角帮助亲友完成任务",
+      "march8": "关于她和惊喜的春日故事",
+      "kids": "孩子实现梦想的温暖童话",
+      "other": "根据您的讲述创作故事"
+    }
+  },
+  "wizard": {
+    "steps": {
+      "occasion": "场合",
+      "style": "画风",
+      "heroes": "角色",
+      "story": "故事",
+      "preview": "预览"
+    },
+    "progressLabel": "漫画书制作步骤",
+    "progress": "第 {current} 步，共 {total} 步：{name}",
+    "next": "下一步",
+    "back": "返回",
+    "backToStory": "返回故事"
+  },
+  "create": {
+    "occasion": {
+      "pageTitle": "选择送礼场合 | PanelTale",
+      "title": "选择送礼场合",
+      "lead": "选择事件，我们会为您推荐故事。付款前可以更改场合。",
+      "groupLabel": "漫画的送礼场合",
+      "previewLabel": "封面示例",
+      "previewAlt": "{name}的插画示例",
+      "chapter": "场合 {number}",
+      "selected": "您已选择：{name}",
+      "next": "选择画风",
+      "note": "封面和第一页免费"
+    },
+    "style": {
+      "title": "选择绘画风格",
+      "lead": "封面中的角色用于展示画风。您的漫画将以您选择的真实人物为主角。",
+      "groupLabel": "绘画风格",
+      "chapter": "画风 {number}",
+      "selected": "您已选择：{name}",
+      "hint": "付款前可以更改画风。封面和第一页免费。"
+    },
+    "heroes": {
+      "title": "谁是故事的主角？",
+      "lead": "最多四人。每人上传1至3张照片，或简单描述外貌。",
+      "castLabel": "书中角色",
+      "demo": {
+        "masha": "玛莎",
+        "sasha": "萨沙",
+        "wife": "妻子",
+        "me": "我"
+      },
+      "add": "添加角色（还可添加2人）",
+      "heroLabel": "角色 {number}",
+      "photoCount": "1至3张照片",
+      "name": "姓名",
+      "relation": "对方与您的关系",
+      "photosFor": "{name}的照片",
+      "photoAdded": "已添加照片 {number}",
+      "addPhotoNumber": "添加照片 {number}",
+      "photoReady": "照片已添加",
+      "addPhoto": "添加照片",
+      "appearance": "或描述外貌",
+      "appearancePlaceholder": "红色短发、雀斑，总围着黄色围巾",
+      "remove": "删除角色",
+      "bookmark": "书签",
+      "selectedStyle": "已选画风",
+      "bookmarkHint": "书中的角色将采用这种绘画风格。",
+      "consent": "同意为制作漫画书处理照片。角色绘制完成后，我们会删除原始照片。",
+      "consentLink": "了解照片处理同意书"
+    },
+    "story": {
+      "title": "讲述您的故事",
+      "lead": "回答几个问题，或选择“帮我创作”。之后可以修改每个画面。",
+      "next": "查看预览",
+      "questionsLabel": "故事问题",
+      "meeting": "你们是如何相识的？",
+      "likes": "她喜欢什么？",
+      "funny": "有趣的往事",
+      "optional": "选填",
+      "funnyPlaceholder": "一段至今仍会让你们微笑的小故事",
+      "invent": "帮我创作",
+      "storyboard": "故事分镜",
+      "pageCount": "演示：8个关键场景",
+      "editFrame": "修改画面 {number}",
+      "dedication": "献词",
+      "dedicationHint": "在书的独立页面写下几句心里话。",
+      "to": "送给谁",
+      "from": "谁赠送",
+      "date": "送礼日期",
+      "dedicationText": "献词内容",
+      "demo": {
+        "meeting": "大学二年级时，我们在买咖啡的队伍里相识。萨沙把卡布奇诺洒在了我的笔记上",
+        "likes": "登山、猫咪布夏和周日的奶酪饼",
+        "scene1": "排队买咖啡，卡布奇诺洒在笔记上",
+        "scene2": "萨沙带来一份重新手写的笔记",
+        "scene3": "第一次去山里旅行",
+        "scene4": "布夏躲进背包",
+        "scene5": "山口的暴风雨",
+        "scene6": "篝火旁的奶酪饼",
+        "scene7": "萨沙准备惊喜",
+        "scene8": "纪念日：还是那家咖啡店",
+        "to": "玛莎",
+        "from": "萨沙",
+        "dedication": "五年相伴，没有一天无聊"
+      }
+    },
+    "preview": {
+      "title": "您的漫画书快准备好了",
+      "lead": "封面和第一页免费。所选页数的其余页面将在付款后绘制。",
+      "spreadLabel": "封面和第一页",
+      "firstSpread": "您的第一个跨页",
+      "cover": "封面",
+      "pageOne": "第1页",
+      "demoTitle": "玛莎和萨沙",
+      "coverAlt": "{name}风格的漫画封面",
+      "panelOneAlt": "角色在买咖啡的队伍里相遇",
+      "panelTwoAlt": "萨沙和洒出的卡布奇诺",
+      "panelThreeAlt": "玛莎拿着弄脏的笔记",
+      "speechOne": "哎呀！我的笔记！",
+      "speechTwo": "我会重新写。保证。",
+      "regen": "重绘这个画面",
+      "lockedLabel": "未解锁页面",
+      "lockedText": "其余页面将在付款后显示",
+      "orderCaption": "最后一步",
+      "format": "图书格式",
+      "email": "用于接收收据和漫画链接的邮箱",
+      "pay": "支付 {price}",
+      "offer": "点击“支付”即表示您接受",
+      "offerLink": "服务条款"
+    }
+  },
+  "styles": {
+    "title": "四种绘画风格",
+    "lead": "封面中的角色用于展示画风。您的漫画将以您选择的真实人物为主角。",
+    "imageAlt": "{name}风格的封面示例",
+    "items": {
+      "manga": {
+        "name": "日漫",
+        "tagline": "黑白墨线、网点纸和富有表现力的情感"
+      },
+      "superhero": {
+        "name": "超级英雄",
+        "tagline": "鲜明色彩、浓重阴影和英雄式视角"
+      },
+      "fairytale": {
+        "name": "儿童童话",
+        "tagline": "柔和水彩与温暖光线，像一本心爱的故事书"
+      },
+      "webtoon": {
+        "name": "网络漫画",
+        "tagline": "彩色条漫与柔和光线，像喜爱的剧集"
+      }
+    }
+  },
+  "how": {
+    "title": "制作流程",
+    "progress": "第 {current} 步，共 {total} 步",
+    "steps": {
+      "occasion": {
+        "title": "选择场合和画风",
+        "text": "场合决定故事情节，画风决定角色的呈现方式。"
+      },
+      "heroes": {
+        "title": "添加角色",
+        "text": "最多四人。每人上传1至3张照片，或简单描述外貌：发型、眼镜、喜欢的夹克。"
+      },
+      "story": {
+        "title": "讲述您的故事",
+        "text": "回答几个问题：如何相识、对方喜欢什么、哪些往事至今仍会让你们开怀大笑。也可以选择“帮我创作”。每个画面都可以修改。"
+      },
+      "preview": {
+        "title": "预览并付款",
+        "text": "您可以免费查看封面和第一页。付款后，我们会完成其余页面，并发送PDF和在线漫画链接，方便转发给收礼人。"
+      }
+    },
+    "source": "照片或描述",
+    "sourceExamples": "发型、眼镜、喜欢的夹克",
+    "sourceManga": "深色头发和开朗的笑容",
+    "sourceSuperhero": "卷发和眼镜",
+    "result": "漫画角色",
+    "formats": {
+      "superheroPdf": "超级英雄PDF页面",
+      "digitalManga": "数字日漫",
+      "onlineWebtoon": "在线网络漫画",
+      "pdfLabel": "PDF",
+      "onlineBook": "在线漫画书"
+    }
+  },
+  "examples": {
+    "title": "作品示例",
+    "lead": "演示跨页：同一个故事，两种画风。您的漫画将以您选择的真实人物为主角。",
+    "cta": "制作漫画",
+    "caption": "示例",
+    "mangaAlt": "日漫风格页面示例：两个人带着礼物在屋顶奔跑",
+    "superheroAlt": "超级英雄风格页面示例：同样两个人带着礼物",
+    "spreadAlt": "包含画面分镜和角色对白的漫画跨页示例",
+    "panelCaption": "回到一切开始的地方。",
+    "detailCaption": "“这是给你的。”",
+    "speech": "“你还记得这一天吗？”"
+  },
+  "prices": {
+    "title": "价格",
+    "lead": "付款前即可查看封面和第一页，满意后再付款。",
+    "badge": "主要礼物",
+    "cta": "制作漫画",
+    "configLabel": "图书选项",
+    "styleLabel": "漫画风格",
+    "pagesLabel": "页数",
+    "pagesOption": "{count}页",
+    "selection": "已选择：{style}，{pages}页",
+    "variable": "价格取决于页数",
+    "from": "起价",
+    "print": {
+      "title": "实体漫画书",
+      "format": "A5精装",
+      "delivery": "已包含CDEK在俄罗斯和独联体地区的配送",
+      "digital": "同时包含收礼人的PDF和在线漫画"
+    },
+    "digital": {
+      "title": "数字版",
+      "imageAlt": "平板电脑上显示的数字漫画",
+      "format": "与实体书相同的页数",
+      "pdf": "可自行打印的PDF",
+      "online": "可发送给收礼人的在线漫画链接"
+    }
+  },
+  "faq": {
+    "title": "常见问题",
+    "items": {
+      "photos": {
+        "q": "你们如何处理照片？",
+        "a": "照片仅用于绘制角色。我们会将照片交给图像处理服务，详见照片处理同意书。角色设定图完成后，我们会删除原始照片。未经您同意，我们不会接收照片。"
+      },
+      "likeness": {
+        "q": "角色会和本人相像吗？",
+        "a": "成品是按所选风格绘制的插画，不是照片。面部特征、发型、眼镜和喜欢的服装会让角色更易辨认。付款前即可查看封面和第一页，您可以自行判断相似度。单独画面可以重绘。"
+      },
+      "delivery": {
+        "q": "配送需要多久？",
+        "a": "取决于所在城市。CDEK会计算配送时间，我们会在付款前的结算页面显示。"
+      },
+      "dialogue": {
+        "q": "可以修改角色对白吗？",
+        "a": "可以。您可以在分镜步骤修改对白和文字说明。文字由我们的字体排版并叠加在画面上，不会直接生成在图片里。"
+      },
+      "children": {
+        "q": "可以为孩子制作漫画吗？",
+        "a": "可以，请选择“送给孩子”。孩子的照片须由父母或其他成年人在获得同意后上传。"
+      },
+      "deliveryContents": {
+        "q": "付款后会收到什么？",
+        "a": "我们会完成其余页面，并通过电子邮件发送PDF和在线漫画链接。您可以将链接转发给收礼人。实体书由CDEK配送。"
+      }
+    }
+  },
+  "final": {
+    "title": "从场合开始，免费查看封面",
+    "cta": "制作漫画",
+    "imageAlt": "一本打开的漫画书在双手之间传递，画中的角色从书页中走出来"
+  },
+  "footer": {
+    "label": "法律文件",
+    "offer": "服务条款",
+    "consent": "照片处理同意书",
+    "privacy": "隐私政策",
+    "contact": "联系我们"
+  }
+}
