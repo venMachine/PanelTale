@@ -178,7 +178,18 @@ export async function fetchSettledCost(requestId: string): Promise<number | null
 
 // ---------- Текст ----------
 
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+export type ChatTextPart = { type: "text"; text: string };
+export type ChatImagePart = { type: "image_url"; image_url: { url: string } };
+export type ChatContentPart = ChatTextPart | ChatImagePart;
+
+export type ChatMessage = {
+  role: "system" | "user" | "assistant";
+  content: string | ChatContentPart[];
+};
+
+function serializeMessages(messages: ChatMessage[]) {
+  return messages.map((m) => ({ role: m.role, content: m.content }));
+}
 
 export async function chatJson<T>(
   messages: ChatMessage[],
@@ -188,7 +199,7 @@ export async function chatJson<T>(
     "/chat/completions",
     {
       model: opts.model ?? env().AITUNNEL_TEXT_MODEL,
-      messages,
+      messages: serializeMessages(messages),
       response_format: { type: "json_object" },
       temperature: opts.temperature ?? 0.8,
       ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),

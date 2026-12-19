@@ -48,6 +48,7 @@ export {
   assertImagePromptClean,
   type Flow2CoverPromptInput,
   type Flow2PagePromptInput,
+  type TextMode,
 } from "./image-prompts";
 
 export {
@@ -77,3 +78,33 @@ export {
   runFlow2PhotoCleanup,
   type PhotoCleanupResult,
 } from "./photo-cleanup";
+
+export {
+  renderPageWithTypeset,
+  storeRawPage,
+  getPagePanels,
+  type RenderPageResult,
+} from "./render-page";
+
+export {
+  runVlmQa,
+  annotateSafeZones,
+  AitunnelVlmReviewer,
+  type VlmStage,
+  type VlmQaResult,
+  type VlmQaCostEntry,
+  type VlmQaOptions,
+  type VlmReviewer,
+} from "./vlm-qa";
+
+export {
+  ensureCharacterSheets,
+  type EnsureCharacterSheetsResult,
+  type CharacterSheetContext,
+} from "./character-sheets";
+
+export {
+  generateWithVlmAndTypeset,
+  type GenerateWithVlmOptions,
+  type GenerateWithVlmResult,
+} from "./generate-with-vlm";

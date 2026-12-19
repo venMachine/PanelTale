@@ -1,11 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "../db";
-import { storage } from "../storage";
-import { buildFlow2PagePrompt, assertImagePromptClean } from "./image-prompts";
+import { buildFlow2PagePrompt, assertImagePromptClean, type TextMode } from "./image-prompts";
 import { loadFlow2ImageReferences, AitunnelFlow2ImageProvider, FakeFlow2ImageProvider, type Flow2ImageProvider } from "./image-provider";
 import { productionProfileFromRevision, type ProductionProfile } from "../generation/profile";
 import { assertComicRevisionComplete } from "../generation/completeness";
 import { runFlow2PhotoCleanup } from "./photo-cleanup";
+import { getPagePanels } from "./render-page";
+import { generateWithVlmAndTypeset } from "./generate-with-vlm";
+import type { VlmReviewer } from "./vlm-qa";
 
 /**
  * runFlow2FullJob — полная генерация комикса flowVersion=2.
@@ -13,15 +15,17 @@ import { runFlow2PhotoCleanup } from "./photo-cleanup";
  * Требования: order.status=PAID или GENERATING, revision.status=cover_ready или interrupted.
  * Использует существующую обложку (page 0) без повторной генерации.
  * Генерирует страницы 1..pageCount одной моделью revision.
- * Никакого fallback посреди комикса.
+ *
+ * Использует generateWithVlmAndTypeset для оркестрации generate→VLM→typeset с retry.
  *
  * При ошибке: revision → interrupted, order → GENERATING, готовые страницы сохранены.
  * При успехе: assertComicRevisionComplete → photo-cleanup → revision/order READY.
- * Не вызывает текстовую вёрстку, ревью и PDF.
  */
 
 export interface RunFlow2FullJobOptions {
   provider?: Flow2ImageProvider;
+  textMode?: TextMode;
+  vlmReviewer?: VlmReviewer;
 }
 
 export interface Flow2FullJobResult {
@@ -77,6 +81,8 @@ export async function runFlow2FullJob(
 
   await db.order.update({ where: { id: orderId }, data: { status: "GENERATING" } });
 
+  const textMode = options.textMode ?? "art-only";
+
   try {
     for (let pageNumber = 1; pageNumber <= order.pageCount; pageNumber++) {
       const existingPage = await db.page.findUnique({
@@ -89,20 +95,46 @@ export async function runFlow2FullJob(
         script: profile.script,
         styleId: order.styleId,
         pageNumber,
+        textMode,
       });
       assertImagePromptClean(prompt);
 
-      const artifact = await provider.generate({
-        prompt,
+      const panels = getPagePanels(profile.script, pageNumber);
+
+      const result = await generateWithVlmAndTypeset({
+        provider,
         modelId,
+        prompt,
         resolution: profile.resolution,
         aspectRatio: profile.aspectRatio,
         pageNumber,
         references,
+        panels,
+        script: profile.script,
+        orderId,
+        revision,
+        textMode,
+        vlmReviewer: options.vlmReviewer,
+        context: `Page ${pageNumber}/${order.pageCount}, style=${order.styleId}`,
       });
 
-      const key = pageKey(orderId, revision, pageNumber);
-      await storage().put(key, artifact.image, "image/png");
+      const key = result.renderResult.renderKey;
+
+      const requestMeta: Record<string, unknown> = {
+        revision,
+        pageNumber,
+        requestId: result.artifact.requestId,
+        profile: profileJsonOf(profile),
+      };
+      if (result.vlmCosts.length) {
+        requestMeta.vlm = result.vlmCosts;
+      }
+      if (result.warnings.length) {
+        requestMeta.renderWarnings = result.warnings;
+      }
+      if (result.retryCount > 0) {
+        requestMeta.retryCount = result.retryCount;
+      }
 
       await db.$transaction([
         db.generation.create({
@@ -112,13 +144,8 @@ export async function runFlow2FullJob(
             model: modelId,
             status: "SUCCEEDED",
             finishedAt: new Date(),
-            costRub: artifact.costRub,
-            requestMeta: {
-              revision,
-              pageNumber,
-              requestId: artifact.requestId,
-              profile: profileJsonOf(profile),
-            },
+            costRub: result.artifact.costRub,
+            requestMeta: requestMeta as Prisma.InputJsonValue,
           },
         }),
         db.page.upsert({

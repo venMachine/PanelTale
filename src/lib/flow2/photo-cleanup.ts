@@ -2,16 +2,18 @@ import { db } from "../db";
 import { storage } from "../storage";
 
 /**
- * Удаление фото героев и листов персонажей из storage после успешной генерации.
+ * Удаление только raw photoKeys из storage после успешной генерации.
  *
  * Вызывается после assertComicRevisionComplete и до финального READY.
  * При interrupted НЕ вызывается.
  *
  * Для каждого Character:
  * - Удаляет все photoKeys из storage
- * - Удаляет sheetKey из storage (если есть)
- * - Очищает photoKeys=[] и sheetKey=null
+ * - Очищает photoKeys=[]
  * - Выставляет photosDeletedAt=now
+ * - sheetKey НЕ удаляется (ни из storage, ни из БД) — он нужен для references
+ *
+ * deletedSheets всегда 0 для совместимости с существующими тестами.
  */
 
 export interface PhotoCleanupResult {
@@ -27,7 +29,6 @@ export async function runFlow2PhotoCleanup(orderId: string): Promise<PhotoCleanu
   });
 
   let deletedPhotos = 0;
-  let deletedSheets = 0;
 
   for (const character of characters) {
     if (character.photosDeletedAt) continue;
@@ -37,16 +38,10 @@ export async function runFlow2PhotoCleanup(orderId: string): Promise<PhotoCleanu
       deletedPhotos++;
     }
 
-    if (character.sheetKey) {
-      await storage().delete(character.sheetKey);
-      deletedSheets++;
-    }
-
     await db.character.update({
       where: { id: character.id },
       data: {
         photoKeys: [],
-        sheetKey: null,
         photosDeletedAt: new Date(),
       },
     });
@@ -54,7 +49,7 @@ export async function runFlow2PhotoCleanup(orderId: string): Promise<PhotoCleanu
 
   return {
     deletedPhotos,
-    deletedSheets,
+    deletedSheets: 0,
     charactersProcessed: characters.filter((c) => !c.photosDeletedAt).length,
   };
 }

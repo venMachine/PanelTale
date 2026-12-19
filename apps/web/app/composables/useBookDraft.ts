@@ -490,13 +490,16 @@ export function useBookDraft() {
     return data.confirmationUrl;
   }
 
-  async function startPreview() {
+  async function startPreview(captchaToken?: string) {
     await pushSync();
     const ref = await ensureRef();
+    const body: Record<string, string> = {};
+    if (captchaToken) body.captchaToken = captchaToken;
     const res = await fetch(`${apiBase}/api/drafts/${ref.id}/preview`, {
       method: "POST",
       credentials: "include",
-      headers: authHeaders(ref),
+      headers: { "content-type": "application/json", ...authHeaders(ref) },
+      body: JSON.stringify(body),
     });
     return res.ok;
   }

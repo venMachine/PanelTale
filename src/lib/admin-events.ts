@@ -9,7 +9,13 @@ export type AdminEventType =
   | "generation_interrupted"
   | "review_started"
   | "review_completed"
-  | "review_failed";
+  | "review_failed"
+  | "vlm_qa_unavailable"
+  | "vlm_qa_failed"
+  | "vlm_qa_retry"
+  | "typesetting_fallback_expanded"
+  | "typesetting_all_failed"
+  | "character_sheet_failed";
 
 export async function createAdminEvent(input: {
   orderId: string;

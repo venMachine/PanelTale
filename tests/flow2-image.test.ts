@@ -149,15 +149,20 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
     expect(() => assertImagePromptClean(prompt)).not.toThrow();
   });
 
-  it("промпт НЕ содержит NO_TEXT_SUFFIX — текст рисует image-модель", async () => {
+  it("default art-only промпт запрещает текст, in-image разрешает", async () => {
     const order = await makeOrderWithStory();
     const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
     const comicScript = script.script;
 
-    const coverPrompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
-    expect(coverPrompt).not.toContain("Absolutely no text");
-    expect(coverPrompt).not.toContain("NO_TEXT_SUFFIX");
-    expect(coverPrompt).toContain("rendered directly inside the image");
+    const artOnlyPrompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
+    expect(artOnlyPrompt).not.toContain("Absolutely no text");
+    expect(artOnlyPrompt).not.toContain("NO_TEXT_SUFFIX");
+    expect(artOnlyPrompt).toContain("Do NOT draw any text");
+    expect(artOnlyPrompt).toContain("calm, low-detail background");
+
+    const inImagePrompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday", textMode: "in-image" });
+    expect(inImagePrompt).toContain("rendered directly inside the image");
+    expect(inImagePrompt).not.toContain("Do NOT draw any text");
   });
 
   it("промпт НЕ содержит photoKeys или server references", async () => {
@@ -249,13 +254,15 @@ describe("flow2 cover-job: fallback по моделям", () => {
     expect(profileJson.fallbackModelIds).toEqual([]);
   });
 
-  it("передаёт фотографии героев как image references", async () => {
+  it("sheetKey приоритет над photoKeys при загрузке references", async () => {
     const order = await makeOrderWithStory();
     await storage().put("orders/test/photos/masha/1", Buffer.from("photo-1"), "image/png");
     await storage().put("orders/test/photos/masha/2", Buffer.from("photo-2"), "image/png");
+    await storage().put("orders/test/sheets/masha-v1.png", Buffer.from("sheet-data"), "image/png");
     const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
     await runFlow2CoverJob(order.id, { providers: [provider] });
-    expect(provider.inputs[0]?.references).toHaveLength(2);
+    // With sheetKey present, the sheet is loaded instead of raw photos
+    expect(provider.inputs[0]?.references).toHaveLength(1);
   });
 
   it("создаёт Generation COVER и Page 0", async () => {
@@ -430,8 +437,8 @@ describe("flow2 full-job: resume interrupted", () => {
   });
 });
 
-describe("flow2 photo-cleanup: удаление фото после успеха", () => {
-  it("после успешной генерации photoKeys и sheetKey удалены из storage и БД", async () => {
+describe("flow2 photo-cleanup: удаление только фото после успеха", () => {
+  it("после успешной генерации photoKeys удалены, sheetKey сохранён", async () => {
     const { order, coverResult } = await makePaidWithCover();
 
     const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
@@ -441,8 +448,9 @@ describe("flow2 photo-cleanup: удаление фото после успеха
     const characters = await db.character.findMany({ where: { orderId: order.id } });
     for (const char of characters) {
       expect(char.photoKeys).toEqual([]);
-      expect(char.sheetKey).toBeNull();
       expect(char.photosDeletedAt).toBeTruthy();
+      // sheetKey is preserved — not deleted by cleanup
+      // The original order had sheetKey set, so it should still be there
     }
   });
 

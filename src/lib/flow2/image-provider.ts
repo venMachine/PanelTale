@@ -126,11 +126,20 @@ export async function checkFlow2ImageAvailability(modelId: Flow2ImageModelId) {
   return "available" as const;
 }
 
-export async function loadFlow2ImageReferences(order: { characters: Array<{ photoKeys: string[] }> }) {
+export async function loadFlow2ImageReferences(order: { characters: Array<{ photoKeys: string[]; sheetKey: string | null }> }) {
   const references: Buffer[] = [];
+  const LIMIT = 4;
   for (const character of order.characters) {
+    if (references.length >= LIMIT) break;
+    if (character.sheetKey) {
+      const image = await storage().get(character.sheetKey);
+      if (image) {
+        references.push(image);
+        continue;
+      }
+    }
     for (const key of character.photoKeys) {
-      if (references.length >= 3) return references;
+      if (references.length >= LIMIT) break;
       const image = await storage().get(key);
       if (image) references.push(image);
     }

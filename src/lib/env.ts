@@ -59,6 +59,15 @@ const schema = z.object({
   // Капча
   SMARTCAPTCHA_CLIENT_KEY: z.string().default(""),
   SMARTCAPTCHA_SERVER_KEY: z.string().default(""),
+  YANDEX_SMARTCAPTCHA_SECRET: z.string().default(""),
+
+  // Preview quota
+  PREVIEW_QUOTA_IP_PER_MONTH: z.coerce.number().default(2),
+  PREVIEW_QUOTA_USER_PER_MONTH: z.coerce.number().default(3),
+
+  // VLM QA
+  FLOW2_VLM_MAX_RETRIES: z.coerce.number().default(1),
+  VLM_QA_REQUIRED: bool,
 
   // СДЭК
   CDEK_API_URL: z.url().default("https://api.edu.cdek.ru/v2"),

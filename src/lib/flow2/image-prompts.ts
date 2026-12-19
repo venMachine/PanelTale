@@ -3,10 +3,17 @@ import type { CharacterDesign, ComicScript, PanelRect, PanelScript } from "../ge
 /**
  * Промпты для image-генерации flow2.
  *
- * Все тексты (русский, облачка, title) рисует сама image-модель внутри изображения.
- * NO_TEXT_SUFFIX НЕ используется — модель должна сама разместить текст в safeZone.
+ * textMode:
+ *   - "art-only" (default): модель рисует ТОЛЬКО арт. Текст/пузыри/подписи НЕ рисуются.
+ *     safeZone описывается как спокойный малодетализированный фон без лиц/рук/важных объектов —
+ *     место для последующей серверной вёрстки текста.
+ *   - "in-image": модель рисует текст внутри изображения (старое поведение).
+ *
+ * retryInstruction — дополнительная инструкция, добавляемая в конец промпта при retry.
  * PhotoKeys — только server-side references, не попадают в текст промпта.
  */
+
+export type TextMode = "art-only" | "in-image";
 
 function rectText(rect: PanelRect | null): string {
   return rect ? `x=${rect.x}, y=${rect.y}, w=${rect.width}, h=${rect.height}` : "none";
@@ -28,7 +35,7 @@ function designBlock(bible: Record<string, CharacterDesign>): string {
     .join("\n");
 }
 
-function panelBlock(panel: PanelScript): string {
+function panelBlock(panel: PanelScript, textMode: TextMode): string {
   const lines = [
     `Panel ${panel.panelNumber} (id=${panel.panelId}), type=${panel.type}, region=${rectText(panel.region)}.`,
     `visual: ${panel.visual}`,
@@ -36,7 +43,11 @@ function panelBlock(panel: PanelScript): string {
     `action: ${panel.action}. emotion: ${panel.emotion}`,
   ];
   if (panel.safeZone) {
-    lines.push(`safeZone=${rectText(panel.safeZone)} — render the exact text "${panel.text ?? ""}" by ${panel.speaker ?? "narrator"} inside this area`);
+    if (textMode === "art-only") {
+      lines.push(`safeZone=${rectText(panel.safeZone)} — this area must be a calm, low-detail background without faces, hands, or important objects; it will be used later for text overlay`);
+    } else {
+      lines.push(`safeZone=${rectText(panel.safeZone)} — render the exact text "${panel.text ?? ""}" by ${panel.speaker ?? "narrator"} inside this area`);
+    }
   }
   if (panel.criticalAreas.length) {
     lines.push(`criticalAreas: ${panel.criticalAreas.map(rectText).join("; ")}`);
@@ -45,28 +56,44 @@ function panelBlock(panel: PanelScript): string {
   return lines.join("\n");
 }
 
+function artOnlySuffix(): string {
+  return "IMPORTANT: Do NOT draw any text, letters, words, speech bubbles, captions, labels, signs with writing, or subtitles anywhere in the image. The image must contain only artwork. Safe zones must remain as calm, uncluttered background areas suitable for later text overlay.";
+}
+
+function inImageSuffix(locale: string): string {
+  return `IMPORTANT: All text shown in the panels — including the title and any captions — must be rendered directly inside the image by the image model. Place each text string inside its corresponding safeZone area. Use the exact locale language (${locale}) for all text.`;
+}
+
 export interface Flow2CoverPromptInput {
   script: ComicScript;
   styleId: string;
   occasion: string;
+  textMode?: TextMode;
+  retryInstruction?: string;
 }
 
 export function buildFlow2CoverPrompt(input: Flow2CoverPromptInput): string {
   const { script, styleId, occasion } = input;
+  const textMode = input.textMode ?? "art-only";
   const sections = [
     `Cover artwork for a personal comic book. Locale: ${script.locale}. Style: ${styleId}. Occasion: ${occasion}.`,
-    `Title: "${script.title}"`,
+    textMode === "art-only" ? `Story title for narrative context only; never render it: "${script.title}"` : `Title: "${script.title}"`,
     `Cover visual: ${script.cover.visual}`,
     `Shot: ${script.cover.shot}. Composition: ${script.cover.composition}.`,
     "",
     "Characters:",
     designBlock(script.characterBible),
     "",
-    "Cover panels (render text directly inside each safeZone):",
-    ...script.cover.panels.map(panelBlock),
+    textMode === "art-only"
+      ? "Cover panels (safeZone is a calm background area for later text overlay):"
+      : "Cover panels (render text directly inside each safeZone):",
+    ...script.cover.panels.map((p) => panelBlock(p, textMode)),
     "",
-    "IMPORTANT: All text shown in the panels — including the title and any captions — must be rendered directly inside the image by the image model. Place each text string inside its corresponding safeZone area. Use the exact locale language for all text.",
+    textMode === "art-only" ? artOnlySuffix() : inImageSuffix(script.locale),
   ];
+  if (input.retryInstruction) {
+    sections.push("", `RETRY INSTRUCTION: ${input.retryInstruction}`);
+  }
   return sections.join("\n");
 }
 
@@ -74,10 +101,13 @@ export interface Flow2PagePromptInput {
   script: ComicScript;
   styleId: string;
   pageNumber: number;
+  textMode?: TextMode;
+  retryInstruction?: string;
 }
 
 export function buildFlow2PagePrompt(input: Flow2PagePromptInput): string {
   const { script, styleId, pageNumber } = input;
+  const textMode = input.textMode ?? "art-only";
   const page = script.pages[pageNumber - 1];
   if (!page || page.pageNumber !== pageNumber) {
     throw new Error(`Missing script page ${pageNumber}`);
@@ -95,11 +125,16 @@ export function buildFlow2PagePrompt(input: Flow2PagePromptInput): string {
     "Characters:",
     designBlock(script.characterBible),
     "",
-    "Panels (render all text directly inside each safeZone):",
-    ...page.panels.map(panelBlock),
+    textMode === "art-only"
+      ? "Panels (safeZone is a calm background area for later text overlay):"
+      : "Panels (render all text directly inside each safeZone):",
+    ...page.panels.map((p) => panelBlock(p, textMode)),
     "",
-    "IMPORTANT: All dialogue, narration, caption text must be rendered directly inside the image by the image model. Place each text string inside its corresponding safeZone area. Use the exact locale language for all text. Draw each panel in its stated region with sequential storytelling.",
+    textMode === "art-only" ? artOnlySuffix() : inImageSuffix(script.locale),
   ];
+  if (input.retryInstruction) {
+    sections.push("", `RETRY INSTRUCTION: ${input.retryInstruction}`);
+  }
   return sections.join("\n");
 }
 
@@ -111,8 +146,8 @@ export function assertImagePromptClean(prompt: string): void {
   const forbidden = [
     /photoKeys/i,
     /sheetKey/i,
-    /orders\/\d+\/photos\//i,
-    /orders\/\d+\/sheets\//i,
+    /orders\/[^/\s]+\/photos\//i,
+    /orders\/[^/\s]+\/sheets\//i,
   ];
   for (const pattern of forbidden) {
     if (pattern.test(prompt)) {

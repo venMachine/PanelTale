@@ -1,30 +1,36 @@
 import type { Prisma } from "@prisma/client";
-import { createHash } from "node:crypto";
 import { db } from "../db";
-import { storage } from "../storage";
 import { createAdminEvent } from "../admin-events";
 import { previewInputHashOf } from "../draft";
 import { readFlow2StoryScript } from "./runner";
-import { buildFlow2CoverPrompt, assertImagePromptClean } from "./image-prompts";
+import { buildFlow2CoverPrompt, assertImagePromptClean, type TextMode } from "./image-prompts";
 import { checkFlow2ImageAvailability, createFlow2ImageProviders, loadFlow2ImageReferences, type Flow2ImageModelId, type Flow2ImageProvider } from "./image-provider";
 import { availabilityFromError } from "../generation/availability";
 import { createProductionProfile, type ProductionProfile } from "../generation/profile";
 import { hashComicScript } from "../generation/script-normalize";
 import type { ComicScript } from "../generation/script";
+import { getPagePanels } from "./render-page";
+import { ensureCharacterSheets } from "./character-sheets";
+import { generateWithVlmAndTypeset, type VlmQaCostEntry } from "./generate-with-vlm";
+import type { VlmReviewer } from "./vlm-qa";
 
 /**
  * runFlow2CoverJob — генерация только обложки для flowVersion=2.
  *
  * Последовательность моделей: gpt-image-2.6-sunburst → flux-3-image → flux-3-1-image.
- * Одна попытка на модель; при unavailable/error — переход к следующей.
- * Production profile: resolution2K, quality provider_default, aspectRatio 2:3.
+ * При unavailable/error — переход к следующей; QA-ретраи выполняются внутри выбранной модели.
  *
- * Результат: ComicRevision (status=cover_ready), Page 0 (raw), Generation COVER.
+ * Перед генерацией: ensureCharacterSheets (лист персонажа из фото).
+ * Использует generateWithVlmAndTypeset для оркестрации generate→VLM→typeset с retry.
+ *
+ * Результат: ComicRevision (status=cover_ready), Page 0, Generation COVER.
  * Order → PREVIEW_READY, previewStep=ready, previewRevision/revision, previewInputHash.
  */
 
 export interface RunFlow2CoverJobOptions {
   providers?: Flow2ImageProvider[];
+  textMode?: TextMode;
+  vlmReviewer?: VlmReviewer;
 }
 
 export interface Flow2CoverJobResult {
@@ -32,10 +38,7 @@ export interface Flow2CoverJobResult {
   revision: number;
   modelId: string | null;
   error?: string;
-}
-
-function coverKey(orderId: string, revision: number): string {
-  return `orders/${orderId}/full/r${revision}/page-0.png`;
+  vlmCosts?: VlmQaCostEntry[];
 }
 
 function profileJsonForCover(
@@ -78,7 +81,24 @@ export async function runFlow2CoverJob(
 
   const scriptHash = hashComicScript(script);
   const providers = options.providers ?? createFlow2ImageProviders({ explicitStart: true });
-  const references = await loadFlow2ImageReferences(order);
+
+  // Ensure character sheets before generating cover
+  const primaryProvider = providers[0]!;
+  try {
+    await ensureCharacterSheets(order, primaryProvider, { revision });
+  } catch {
+    // Sheet generation failure is non-fatal — fallback to raw photos
+  }
+
+  // Reload order after sheet generation (sheetKey may have changed)
+  const freshOrder = await db.order.findUniqueOrThrow({
+    where: { id: orderId },
+    include: { characters: true },
+  });
+  const references = await loadFlow2ImageReferences(freshOrder);
+
+  const textMode = options.textMode ?? "art-only";
+  const panels = getPagePanels(script, 0);
 
   for (const [index, provider] of providers.entries()) {
     const modelId = provider.modelId as Flow2ImageModelId;
@@ -108,20 +128,44 @@ export async function runFlow2CoverJob(
         script,
         styleId: order.styleId,
         occasion: order.occasion,
+        textMode,
       });
       assertImagePromptClean(prompt);
 
-      const artifact = await provider.generate({
-        prompt,
+      const result = await generateWithVlmAndTypeset({
+        provider,
         modelId,
+        prompt,
         resolution: "2K",
         aspectRatio: "2:3",
         pageNumber: 0,
         references,
+        panels,
+        script,
+        orderId,
+        revision,
+        textMode,
+        vlmReviewer: options.vlmReviewer,
+        context: `Cover page for "${script.title}", style=${order.styleId}`,
       });
 
-      const key = coverKey(orderId, revision);
-      await storage().put(key, artifact.image, "image/png");
+      const key = result.renderResult.renderKey;
+
+      const requestMeta: Record<string, unknown> = {
+        revision,
+        pageNumber: 0,
+        requestId: result.artifact.requestId,
+        profile: profileJsonForCover(profile, script, scriptHash, fallbackModelIds),
+      };
+      if (result.vlmCosts.length) {
+        requestMeta.vlm = result.vlmCosts;
+      }
+      if (result.warnings.length) {
+        requestMeta.renderWarnings = result.warnings;
+      }
+      if (result.retryCount > 0) {
+        requestMeta.retryCount = result.retryCount;
+      }
 
       await db.$transaction([
         db.comicRevision.create({
@@ -141,13 +185,8 @@ export async function runFlow2CoverJob(
             model: modelId,
             status: "SUCCEEDED",
             finishedAt: new Date(),
-            costRub: artifact.costRub,
-            requestMeta: {
-              revision,
-              pageNumber: 0,
-              requestId: artifact.requestId,
-              profile: profileJsonForCover(profile, script, scriptHash, fallbackModelIds),
-            },
+            costRub: result.artifact.costRub,
+            requestMeta: requestMeta as Prisma.InputJsonValue,
           },
         }),
         db.page.upsert({
@@ -168,7 +207,7 @@ export async function runFlow2CoverJob(
         }),
       ]);
 
-      return { status: "cover_ready", revision, modelId };
+      return { status: "cover_ready", revision, modelId, vlmCosts: result.vlmCosts.length ? result.vlmCosts : undefined };
     } catch (err) {
       const availability = availabilityFromError(err);
       if (availability.status === "unavailable" || index < providers.length - 1) {
@@ -214,4 +253,3 @@ export async function runFlow2CoverJob(
 
   return { status: "cover_error", revision, modelId: null, error: "all_models_unavailable" };
 }
-
