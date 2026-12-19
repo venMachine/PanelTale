@@ -12,10 +12,16 @@ export class TypesettingError extends Error {
 const FONT_FILES = {
   latin: path.resolve("src/assets/fonts/NotoSans-Variable.ttf"),
   cjk: path.resolve("src/assets/fonts/NotoSansSC-Variable.ttf"),
+  comic: path.resolve(process.env.COMIC_BODY_FONT_FILE || "src/assets/fonts/RussoOne-Regular.ttf"),
+  display: path.resolve(process.env.COMIC_DISPLAY_FONT_FILE || "src/assets/fonts/RussoOne-Regular.ttf"),
 };
+const DISPLAY_FAMILY = process.env.COMIC_DISPLAY_FONT_FAMILY || "Russo One";
+const BODY_FAMILY = process.env.COMIC_BODY_FONT_FAMILY || "Russo One";
 
-function fontFor(locale: string) {
-  return locale === "zh" ? { fontfile: FONT_FILES.cjk, family: "Noto Sans SC", wrap: "char" as const } : { fontfile: FONT_FILES.latin, family: "Noto Sans", wrap: "word" as const };
+function fontFor(locale: string, role: "display" | "body" = "body") {
+  if (locale === "zh") return { fontfile: FONT_FILES.cjk, family: "Noto Sans SC", wrap: "char" as const };
+  if (role === "display") return { fontfile: FONT_FILES.display, family: DISPLAY_FAMILY, wrap: "word" as const };
+  return { fontfile: FONT_FILES.comic, family: BODY_FAMILY, wrap: "word" as const };
 }
 
 function intersects(a: Rect, b: Rect) {
@@ -31,14 +37,14 @@ function escapeMarkup(value: string) {
 }
 
 async function textBlock(panel: PanelScript & { text: string }, zone: Rect, width: number, height: number, locale: string, foreground: string) {
-  const font = fontFor(locale);
-  const padding = Math.max(5, Math.min(Math.round(width * 0.016), Math.round(zone.width * 0.06), Math.round(zone.height * 0.1)));
   const coverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
+  const font = fontFor(locale, coverTitle ? "display" : "body");
+  const padding = Math.max(5, Math.min(Math.round(width * 0.016), Math.round(zone.width * 0.06), Math.round(zone.height * 0.1)));
   const boldCaps = panel.type === "narration" || panel.type === "caption" || coverTitle || (panel.type === "dialogue" && panel.text.length <= 60);
   const rawText = boldCaps ? panel.text.toLocaleUpperCase(locale) : panel.text;
   const text = `<span${boldCaps ? ' font-weight="bold"' : ""} foreground="${foreground}">${escapeMarkup(rawText)}</span>`;
   const baseSize = coverTitle
-    ? Math.min(120, Math.max(28, Math.floor(width * 0.13)))
+    ? Math.min(140, Math.max(28, Math.floor(width * 0.16)))
     : panel.type === "caption"
       ? Math.min(34, Math.max(10, Math.floor(height * 0.045)))
       : panel.type === "dedication"
@@ -156,10 +162,13 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
       throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
     }
     const background = panel.pageNumber === 0 && !isDialogue ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f6e7b4";
+    const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
+    const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
     if (isDialogue) {
       const target = panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: rect.x + rect.width / 2, y: rect.y + rect.height + 20 };
       const overlay = buildDialogueOverlay(rect, target, region, [...criticalAreas, ...placedRects], "#ffffff", "#141414");
       composites.push({ input: overlay.svg, left: overlay.left, top: overlay.top });
+      composites.push({ input: block.buffer, left: textLeft, top: textTop });
     } else {
       const isCoverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
       const shape = panel.pageNumber === 0 && !isCoverTitle
@@ -171,8 +180,6 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
         const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
         composites.push({ input: svg, left: rect.x, top: rect.y });
       }
-      const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
-      const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
       if (isCoverTitle) {
         const navyShadow = await sharp(block.buffer).tint({ r: 11, g: 16, b: 38 }).png().toBuffer();
         const coralShadow = await sharp(block.buffer).tint({ r: 224, g: 82, b: 45 }).png().toBuffer();
