@@ -4,6 +4,7 @@ import { db } from "../db";
 import { storage } from "../storage";
 import { parseComicScript, type PanelScript, type PanelRect, type ComicScript } from "./script";
 import { productionProfileFromRevision } from "./profile";
+import { buildVectorMastheadLine, layoutVectorText } from "./vector-text";
 
 export type Rect = PanelRect;
 export class TypesettingError extends Error {
@@ -15,71 +16,11 @@ const FONT_FILES = {
   comic: path.resolve(process.env.COMIC_BODY_FONT_FILE || "src/assets/fonts/RussoOne-Regular.ttf"),
   display: path.resolve(process.env.COMIC_DISPLAY_FONT_FILE || "src/assets/fonts/RussoOne-Regular.ttf"),
 };
-const DISPLAY_FAMILY = process.env.COMIC_DISPLAY_FONT_FAMILY || "Russo One";
-const BODY_FAMILY = process.env.COMIC_BODY_FONT_FAMILY || "Russo One";
-
-async function renderMastheadLine(
-  line: string,
-  targetWidth: number,
-  colors: [string, string],
-  locale: string,
-): Promise<Buffer> {
-  const font = fontFor(locale, "display");
-  const rendered = await sharp({
-    text: {
-      text: `<span font-weight="bold" foreground="#ffffff">${escapeMarkup(line.toLocaleUpperCase(locale))}</span>`,
-      font: font.family,
-      fontfile: font.fontfile,
-      dpi: 480,
-      rgba: true,
-      spacing: 2,
-    },
-  }).png().toBuffer();
-  const trimmed = await sharp(rendered).trim({ threshold: 1 }).png().toBuffer();
-  const sheared = await sharp(trimmed)
-    .affine([[1, -0.28], [0, 1]], { background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .trim({ threshold: 1 })
-    .png()
-    .toBuffer();
-  const meta = await sharp(sheared).metadata();
-  const srcW = meta.width ?? 1;
-  const srcH = meta.height ?? 1;
-  const outW = Math.max(10, targetWidth);
-  const outH = Math.max(10, Math.round((srcH / srcW) * outW));
-  const slanted = await sharp(sheared).resize(outW, outH, { fit: "fill", kernel: sharp.kernel.lanczos3 }).png().toBuffer();
-
-  const strokeRadius = Math.max(3, Math.round(outH * 0.08));
-  const pad = strokeRadius + 8;
-  const canvasW = outW + pad * 2;
-  const canvasH = outH + pad * 2;
-  const gradientSvg = Buffer.from(
-    `<svg width="${outW}" height="${outH}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${colors[0]}"/><stop offset="100%" stop-color="${colors[1]}"/></linearGradient></defs><rect width="${outW}" height="${outH}" fill="url(#g)"/></svg>`,
-  );
-  const filled = await sharp(slanted).composite([{ input: gradientSvg, blend: "in" }]).png().toBuffer();
-  const silhouette = await sharp(slanted).tint({ r: 11, g: 16, b: 38 }).png().toBuffer();
-
-  const composites: OverlayOptions[] = [
-    { input: silhouette, left: pad + 4, top: pad + 6, blend: "over" },
-  ];
-  for (let i = 0; i < 12; i += 1) {
-    const angle = (Math.PI * 2 * i) / 12;
-    composites.push({
-      input: silhouette,
-      left: Math.round(pad + Math.cos(angle) * strokeRadius),
-      top: Math.round(pad + Math.sin(angle) * strokeRadius),
-      blend: "over",
-    });
-  }
-  composites.push({ input: filled, left: pad, top: pad });
-  return sharp({ create: { width: canvasW, height: canvasH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite(composites)
-    .png()
-    .toBuffer();
-}
 
 async function buildComicMasthead(title: string, locale: string, canvasWidth: number): Promise<Buffer | null> {
   const clean = title.trim();
   if (!clean) return null;
+  const fontFile = locale === "zh" ? FONT_FILES.cjk : FONT_FILES.display;
   const colonIdx = clean.indexOf(":");
   let line1 = clean;
   let line2 = "";
@@ -94,43 +35,40 @@ async function buildComicMasthead(title: string, locale: string, canvasWidth: nu
       line2 = words.slice(mid).join(" ");
     }
   }
-  const line2Width = Math.round(canvasWidth * 0.84);
-  const bottom = await renderMastheadLine(line2 || line1, line2Width, ["#ff5f7e", "#ffc4a8"], locale);
-  const bottomMeta = await sharp(bottom).metadata();
-  const bottomH = bottomMeta.height ?? 1;
-  if (!line2) return bottom;
+  const upper1 = line1.toLocaleUpperCase(locale);
+  const upper2 = line2.toLocaleUpperCase(locale);
+  const bottom = buildVectorMastheadLine({
+    text: upper2 || upper1,
+    fontFile,
+    targetWidth: Math.round(canvasWidth * 0.82),
+    topColor: "#ff6d84",
+    bottomColor: "#ffc9a6",
+  });
+  if (!line2) return bottom.svg;
 
-  const font = fontFor(locale, "display");
-  const rawTop = await sharp({
-    text: { text: `<span font-weight="bold" foreground="#ffffff">${escapeMarkup(line1.toLocaleUpperCase(locale))}</span>`, font: font.family, fontfile: font.fontfile, dpi: 480, rgba: true, spacing: 2 },
-  }).png().toBuffer();
-  const rawTopMeta = await sharp(await sharp(rawTop).trim({ threshold: 1 }).png().toBuffer()).metadata();
-  const aspect = (rawTopMeta.width ?? 1) / (rawTopMeta.height ?? 1);
-  const bottomAspect = (bottomMeta.width ?? 1) / bottomH;
-  const desiredTopWidth = aspect >= bottomAspect
-    ? Math.round((bottomMeta.width ?? line2Width) * 0.96)
-    : Math.min(Math.round(canvasWidth * 0.78), Math.round((bottomMeta.width ?? line2Width) * 0.9));
-  const top = await renderMastheadLine(line1, Math.max(40, desiredTopWidth), ["#ffffff", "#dfe3f5"], locale);
-  const topMeta = await sharp(top).metadata();
-  const topW = topMeta.width ?? 1;
-  const topH = topMeta.height ?? 1;
-
-  const gap = 2;
-  const width = Math.max(topW, bottomMeta.width ?? line2Width);
-  const height = topH + gap + bottomH;
+  const top = buildVectorMastheadLine({
+    text: upper1,
+    fontFile,
+    targetWidth: Math.min(Math.round(canvasWidth * 0.56), Math.round(bottom.width * 0.86)),
+    topColor: "#ffffff",
+    bottomColor: "#dbe3f5",
+  });
+  const gap = Math.max(2, Math.round(canvasWidth * 0.006));
+  const width = Math.max(top.width, bottom.width);
+  const height = top.height + gap + bottom.height;
   return sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([
-      { input: top, left: Math.round((width - topW) / 2), top: 0 },
-      { input: bottom, left: Math.round((width - (bottomMeta.width ?? line2Width)) / 2), top: topH + gap },
+      { input: top.svg, left: Math.round((width - top.width) / 2), top: 0 },
+      { input: bottom.svg, left: Math.round((width - bottom.width) / 2), top: top.height + gap },
     ])
     .png()
     .toBuffer();
 }
 
 function fontFor(locale: string, role: "display" | "body" = "body") {
-  if (locale === "zh") return { fontfile: FONT_FILES.cjk, family: "Noto Sans SC", wrap: "char" as const };
-  if (role === "display") return { fontfile: FONT_FILES.display, family: DISPLAY_FAMILY, wrap: "word" as const };
-  return { fontfile: FONT_FILES.comic, family: BODY_FAMILY, wrap: "word" as const };
+  if (locale === "zh") return { fontfile: FONT_FILES.cjk, wrap: "char" as const };
+  if (role === "display") return { fontfile: FONT_FILES.display, wrap: "word" as const };
+  return { fontfile: FONT_FILES.comic, wrap: "word" as const };
 }
 
 function intersects(a: Rect, b: Rect) {
@@ -151,34 +89,28 @@ async function textBlock(panel: PanelScript & { text: string }, zone: Rect, widt
   const padding = Math.max(5, Math.min(Math.round(width * 0.016), Math.round(zone.width * 0.06), Math.round(zone.height * 0.1)));
   const boldCaps = panel.type === "narration" || panel.type === "caption" || coverTitle || (panel.type === "dialogue" && panel.text.length <= 60);
   const rawText = boldCaps ? panel.text.toLocaleUpperCase(locale) : panel.text;
-  const text = `<span${boldCaps ? ' font-weight="bold"' : ""} foreground="${foreground}">${escapeMarkup(rawText)}</span>`;
   const baseSize = coverTitle
     ? Math.min(140, Math.max(28, Math.floor(width * 0.16)))
     : panel.type === "caption"
-      ? Math.min(34, Math.max(10, Math.floor(height * 0.045)))
+      ? Math.min(30, Math.max(10, Math.floor(height * 0.04)))
       : panel.type === "dedication"
         ? Math.min(28, Math.max(10, Math.floor(height * 0.038)))
         : Math.min(30, Math.max(10, Math.floor(height * 0.036)));
-  for (let fontSize = baseSize; fontSize >= 10; fontSize -= 1) {
-    const input = sharp({
-      text: {
-        text,
-        font: font.family,
-        fontfile: font.fontfile,
-        width: Math.max(1, zone.width - padding * 2),
-        dpi: fontSize * 4,
-        align: panel.type === "dialogue" ? "left" : "center",
-        rgba: true,
-        spacing: Math.max(0, Math.round(fontSize * 0.15)),
-        wrap: font.wrap,
-      },
+  for (let fontSize = baseSize; fontSize >= 9; fontSize -= 1) {
+    const layout = layoutVectorText({
+      text: rawText,
+      fontFile: font.fontfile,
+      fontSize,
+      maxWidth: Math.max(1, zone.width - padding * 2),
+      color: foreground,
+      align: panel.type === "dialogue" || panel.type === "caption" ? "center" : "left",
+      lineHeightRatio: 1.18,
+      letterSpacing: 0.02,
+      wrap: font.wrap,
     });
-    const rendered = await input.png().toBuffer();
-    const buffer = await sharp(rendered).trim({ threshold: 1 }).png().toBuffer();
-    const metadata = await sharp(buffer).metadata();
-    const blockWidth = (metadata.width ?? 0) + padding * 2;
-    const blockHeight = (metadata.height ?? 0) + padding * 2;
-    if (blockWidth <= zone.width && blockHeight <= zone.height) return { buffer, fontSize, blockWidth, blockHeight, padding };
+    const blockWidth = layout.width + padding * 2;
+    const blockHeight = layout.height + padding * 2;
+    if (blockWidth <= zone.width && blockHeight <= zone.height) return { buffer: layout.svg, fontSize, blockWidth, blockHeight, padding };
   }
   throw new TypesettingError(`Text does not fit safeZone at ${panel.panelId}`);
 }
@@ -195,9 +127,10 @@ function buildDialogueOverlay(
   const centerY = rect.y + rect.height / 2;
   const dx = target.x - centerX;
   const dy = target.y - centerY;
-  const base = Math.max(12, Math.min(24, rect.width * 0.1));
+  const strokeW = Math.max(2, Math.round(Math.min(rect.width, rect.height) / 22));
+  const base = Math.max(18, Math.min(32, rect.width * 0.14));
 
-  for (const tailLen of [42, 26, 14]) {
+  for (const tailLen of [44, 28, 14]) {
     let tipX = centerX;
     let tipY = centerY;
     let tri = "";
@@ -207,33 +140,35 @@ function buildDialogueOverlay(
       tipX = Math.round(Math.max(region.x + 1, Math.min(region.x + region.width - 1, edgeX + sign * Math.min(tailLen, Math.abs(dx) * 0.6))));
       tipY = Math.round(Math.max(rect.y + base, Math.min(rect.y + rect.height - base, target.y)));
       const half = Math.round(base / 2);
-      tri = `M${edgeX - rect.x} ${tipY - rect.y - half} L${tipX - rect.x} ${tipY - rect.y} L${edgeX - rect.x} ${tipY - rect.y + half} Z`;
+      const midX = edgeX + (tipX - edgeX) * 0.55;
+      tri = `M${edgeX - rect.x} ${tipY - rect.y - half} Q${midX - rect.x} ${tipY - rect.y - half * 0.5} ${tipX - rect.x} ${tipY - rect.y} Q${midX - rect.x} ${tipY - rect.y + half * 0.5} ${edgeX - rect.x} ${tipY - rect.y + half} Z`;
     } else {
       const sign = dy >= 0 ? 1 : -1;
       const edgeY = sign > 0 ? rect.y + rect.height : rect.y;
       tipY = Math.round(Math.max(region.y + 1, Math.min(region.y + region.height - 1, edgeY + sign * Math.min(tailLen, Math.abs(dy) * 0.6))));
       tipX = Math.round(Math.max(rect.x + base, Math.min(rect.x + rect.width - base, target.x)));
       const half = Math.round(base / 2);
-      tri = `M${tipX - rect.x - half} ${edgeY - rect.y} L${tipX - rect.x} ${tipY - rect.y} L${tipX - rect.x + half} ${edgeY - rect.y} Z`;
+      const midY = edgeY + (tipY - edgeY) * 0.55;
+      tri = `M${tipX - rect.x - half} ${edgeY - rect.y} Q${tipX - rect.x - half * 0.5} ${midY - rect.y} ${tipX - rect.x} ${tipY - rect.y} Q${tipX - rect.x + half * 0.5} ${midY - rect.y} ${tipX - rect.x + half} ${edgeY - rect.y} Z`;
     }
 
     const minX = Math.min(rect.x, tipX);
     const minY = Math.min(rect.y, tipY);
     const maxX = Math.max(rect.x + rect.width, tipX);
     const maxY = Math.max(rect.y + rect.height, tipY);
-    const canvasW = maxX - minX + 4;
-    const canvasH = maxY - minY + 4;
+    const canvasW = maxX - minX + 6;
+    const canvasH = maxY - minY + 6;
     if (minX < region.x || minY < region.y || maxX > region.x + region.width || maxY > region.y + region.height) continue;
     const box = { x: minX, y: minY, width: canvasW, height: canvasH };
     if (obstacles.some((area) => intersects(box, area))) continue;
 
-    const ox = 2 - minX + rect.x;
-    const oy = 2 - minY + rect.y;
-    const shape = `<path d="${tri}" transform="translate(2 2)" fill="#ffffff" stroke="#141414" stroke-width="1.5" stroke-linejoin="round"/><ellipse cx="${ox + rect.width / 2}" cy="${oy + rect.height / 2}" rx="${rect.width / 2 - 1}" ry="${rect.height / 2 - 1}" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>`;
-    return { svg: Buffer.from(`<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: minX - 2, top: minY - 2 };
+    const ox = 3 - minX + rect.x;
+    const oy = 3 - minY + rect.y;
+    const shape = `<path d="${tri}" transform="translate(3 3)" fill="${background}" stroke="${foreground}" stroke-width="${strokeW}" stroke-linejoin="round"/><ellipse cx="${ox + rect.width / 2}" cy="${oy + rect.height / 2}" rx="${rect.width / 2 - 1}" ry="${rect.height / 2 - 1}" fill="${background}" stroke="${foreground}" stroke-width="${strokeW}"/>`;
+    return { svg: Buffer.from(`<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: minX - 3, top: minY - 3 };
   }
 
-  const shape = `<ellipse cx="${rect.width / 2}" cy="${rect.height / 2}" rx="${rect.width / 2 - 1}" ry="${rect.height / 2 - 1}" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>`;
+  const shape = `<ellipse cx="${rect.width / 2}" cy="${rect.height / 2}" rx="${rect.width / 2 - 1}" ry="${rect.height / 2 - 1}" fill="${background}" stroke="${foreground}" stroke-width="${strokeW}"/>`;
   return { svg: Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: rect.x, top: rect.y };
 }
 
@@ -280,8 +215,8 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
       let chosenRect = rect;
       let foundOval = false;
       for (const factor of [1, 0.92, 0.84, 0.76, 0.68, 0.58, 0.48, 0.4]) {
-        const ovalW = Math.min(region.width, Math.max(contentW + 8, Math.ceil((contentW * 1.26 + 14) * factor)));
-        const ovalH = Math.min(region.height, Math.max(contentH + 6, Math.ceil((contentH * 1.36 + 12) * factor)));
+        const ovalW = Math.min(region.width, Math.max(contentW + 48, Math.ceil((contentW * 1.55 + 12) * factor)));
+        const ovalH = Math.min(region.height, Math.max(contentH + 40, Math.ceil((contentH * 1.55 + 10) * factor)));
         const candidates = [
           { x: Math.round(zone.x + zone.width / 2 - ovalW / 2), y: Math.round(zone.y + zone.height / 2 - ovalH / 2) },
           { x: zone.x, y: zone.y },
@@ -323,7 +258,7 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
         const mw = mm.width ?? width;
         const mh = mm.height ?? Math.round(height * 0.16);
         const left = Math.max(8, Math.round((width - mw) / 2));
-        const top = Math.max(Math.round(height * 0.03), Math.min(zone.y, Math.round(height * 0.06)));
+        const top = Math.max(10, Math.min(zone.y, Math.round(height * 0.035)));
         composites.push({ input: masthead, left, top });
         placedRects.push({ x: left, y: top, width: mw, height: mh });
         continue;
@@ -331,19 +266,9 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
     } else {
       const shape = panel.pageNumber === 0 && !isCoverTitle
         ? `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" fill="${background}" fill-opacity="0.9"/><rect x="0" y="0" width="5" height="${rect.height}" fill="#e0522d"/>`
-        : isCoverTitle
-          ? `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" fill="#0b1026" fill-opacity="0.0"/>`
-          : `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="${panel.type === "dedication" ? 4 : 2}" fill="${background}" fill-opacity="0.97" stroke="#141414" stroke-width="1.5"/>`;
-      if (!isCoverTitle) {
-        const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
-        composites.push({ input: svg, left: rect.x, top: rect.y });
-      }
-      if (isCoverTitle) {
-        const navyShadow = await sharp(block.buffer).tint({ r: 11, g: 16, b: 38 }).png().toBuffer();
-        const coralShadow = await sharp(block.buffer).tint({ r: 224, g: 82, b: 45 }).png().toBuffer();
-        composites.push({ input: navyShadow, left: textLeft - 2, top: textTop + 4 });
-        composites.push({ input: coralShadow, left: textLeft + 3, top: textTop + 2 });
-      }
+        : `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="${panel.type === "dedication" ? 4 : 2}" fill="${background}" fill-opacity="0.97" stroke="#141414" stroke-width="${Math.max(2, Math.round(width / 340))}"/>`;
+      const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
+      composites.push({ input: svg, left: rect.x, top: rect.y });
       composites.push({ input: block.buffer, left: textLeft, top: textTop });
     }
     placedRects.push(rect);

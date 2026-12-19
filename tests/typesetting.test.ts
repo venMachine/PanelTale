@@ -84,6 +84,12 @@ describe("panel-aware typesetting", () => {
     const output = await typesetPageBuffer(source, [{ ...cover, text: "Маша: Сердце города", criticalAreas: [] }], { locale: "ru" });
     expect(output.equals(source)).toBe(false);
     expect((await sharp(output).metadata()).width).toBe(800);
+    const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
+    let whitePixels = 0;
+    for (let i = 0; i < data.length; i += info.channels) {
+      if (data[i]! > 230 && data[i + 1]! > 230 && data[i + 2]! > 230) whitePixels += 1;
+    }
+    expect(whitePixels).toBeGreaterThan(500);
   });
 
   it("не перекрывает критические области и не выходит за границы панели", async () => {
