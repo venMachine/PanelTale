@@ -64,6 +64,28 @@ describe("panel-aware typesetting", () => {
     expect((await typesetPageBuffer(source, [])).equals(source)).toBe(true);
   });
 
+  it("уменьшает кегль и вмещает очень длинную реплику внутрь панели", async () => {
+    const source = await raw();
+    const panel = await dialoguePanel({
+      text: "Я должна успеть остановить этот огромный фуникулёр до того, как он сорвётся вниз и напугает всех жителей нашего города!",
+      safeZone: { x: 0.06, y: 0.55, width: 0.38, height: 0.36 },
+      region: { x: 0.02, y: 0.5, width: 0.6, height: 0.48 },
+    });
+    const output = await typesetPageBuffer(source, [panel], { locale: "ru" });
+    expect(output.equals(source)).toBe(false);
+    const meta = await sharp(output).metadata();
+    expect(meta.width).toBe(800);
+  });
+
+  it("рисует комиксный мастхед на обложке с двумя строками", async () => {
+    const source = await raw();
+    const script = await fakeScript();
+    const cover = script.cover.panels.find((p) => p.type === "cover-title" || p.type === "caption")!;
+    const output = await typesetPageBuffer(source, [{ ...cover, text: "Маша: Сердце города", criticalAreas: [] }], { locale: "ru" });
+    expect(output.equals(source)).toBe(false);
+    expect((await sharp(output).metadata()).width).toBe(800);
+  });
+
   it("не перекрывает критические области и не выходит за границы панели", async () => {
     const panel = await dialoguePanel();
     const criticalArea = { ...panel.safeZone! };

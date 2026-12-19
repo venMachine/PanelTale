@@ -18,6 +18,115 @@ const FONT_FILES = {
 const DISPLAY_FAMILY = process.env.COMIC_DISPLAY_FONT_FAMILY || "Russo One";
 const BODY_FAMILY = process.env.COMIC_BODY_FONT_FAMILY || "Russo One";
 
+async function renderMastheadLine(
+  line: string,
+  targetWidth: number,
+  colors: [string, string],
+  locale: string,
+): Promise<Buffer> {
+  const font = fontFor(locale, "display");
+  const rendered = await sharp({
+    text: {
+      text: `<span font-weight="bold" foreground="#ffffff">${escapeMarkup(line.toLocaleUpperCase(locale))}</span>`,
+      font: font.family,
+      fontfile: font.fontfile,
+      dpi: 480,
+      rgba: true,
+      spacing: 2,
+    },
+  }).png().toBuffer();
+  const trimmed = await sharp(rendered).trim({ threshold: 1 }).png().toBuffer();
+  const sheared = await sharp(trimmed)
+    .affine([[1, -0.28], [0, 1]], { background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .trim({ threshold: 1 })
+    .png()
+    .toBuffer();
+  const meta = await sharp(sheared).metadata();
+  const srcW = meta.width ?? 1;
+  const srcH = meta.height ?? 1;
+  const outW = Math.max(10, targetWidth);
+  const outH = Math.max(10, Math.round((srcH / srcW) * outW));
+  const slanted = await sharp(sheared).resize(outW, outH, { fit: "fill", kernel: sharp.kernel.lanczos3 }).png().toBuffer();
+
+  const strokeRadius = Math.max(3, Math.round(outH * 0.08));
+  const pad = strokeRadius + 8;
+  const canvasW = outW + pad * 2;
+  const canvasH = outH + pad * 2;
+  const gradientSvg = Buffer.from(
+    `<svg width="${outW}" height="${outH}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${colors[0]}"/><stop offset="100%" stop-color="${colors[1]}"/></linearGradient></defs><rect width="${outW}" height="${outH}" fill="url(#g)"/></svg>`,
+  );
+  const filled = await sharp(slanted).composite([{ input: gradientSvg, blend: "in" }]).png().toBuffer();
+  const silhouette = await sharp(slanted).tint({ r: 11, g: 16, b: 38 }).png().toBuffer();
+
+  const composites: OverlayOptions[] = [
+    { input: silhouette, left: pad + 4, top: pad + 6, blend: "over" },
+  ];
+  for (let i = 0; i < 12; i += 1) {
+    const angle = (Math.PI * 2 * i) / 12;
+    composites.push({
+      input: silhouette,
+      left: Math.round(pad + Math.cos(angle) * strokeRadius),
+      top: Math.round(pad + Math.sin(angle) * strokeRadius),
+      blend: "over",
+    });
+  }
+  composites.push({ input: filled, left: pad, top: pad });
+  return sharp({ create: { width: canvasW, height: canvasH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite(composites)
+    .png()
+    .toBuffer();
+}
+
+async function buildComicMasthead(title: string, locale: string, canvasWidth: number): Promise<Buffer | null> {
+  const clean = title.trim();
+  if (!clean) return null;
+  const colonIdx = clean.indexOf(":");
+  let line1 = clean;
+  let line2 = "";
+  if (colonIdx > 0 && colonIdx < clean.length - 1) {
+    line1 = clean.slice(0, colonIdx + 1).trim();
+    line2 = clean.slice(colonIdx + 1).trim();
+  } else {
+    const words = clean.split(/\s+/);
+    if (words.length >= 3) {
+      const mid = Math.ceil(words.length / 2);
+      line1 = words.slice(0, mid).join(" ");
+      line2 = words.slice(mid).join(" ");
+    }
+  }
+  const line2Width = Math.round(canvasWidth * 0.84);
+  const bottom = await renderMastheadLine(line2 || line1, line2Width, ["#ff5f7e", "#ffc4a8"], locale);
+  const bottomMeta = await sharp(bottom).metadata();
+  const bottomH = bottomMeta.height ?? 1;
+  if (!line2) return bottom;
+
+  const font = fontFor(locale, "display");
+  const rawTop = await sharp({
+    text: { text: `<span font-weight="bold" foreground="#ffffff">${escapeMarkup(line1.toLocaleUpperCase(locale))}</span>`, font: font.family, fontfile: font.fontfile, dpi: 480, rgba: true, spacing: 2 },
+  }).png().toBuffer();
+  const rawTopMeta = await sharp(await sharp(rawTop).trim({ threshold: 1 }).png().toBuffer()).metadata();
+  const aspect = (rawTopMeta.width ?? 1) / (rawTopMeta.height ?? 1);
+  const bottomAspect = (bottomMeta.width ?? 1) / bottomH;
+  const desiredTopWidth = aspect >= bottomAspect
+    ? Math.round((bottomMeta.width ?? line2Width) * 0.96)
+    : Math.min(Math.round(canvasWidth * 0.78), Math.round((bottomMeta.width ?? line2Width) * 0.9));
+  const top = await renderMastheadLine(line1, Math.max(40, desiredTopWidth), ["#ffffff", "#dfe3f5"], locale);
+  const topMeta = await sharp(top).metadata();
+  const topW = topMeta.width ?? 1;
+  const topH = topMeta.height ?? 1;
+
+  const gap = 2;
+  const width = Math.max(topW, bottomMeta.width ?? line2Width);
+  const height = topH + gap + bottomH;
+  return sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([
+      { input: top, left: Math.round((width - topW) / 2), top: 0 },
+      { input: bottom, left: Math.round((width - (bottomMeta.width ?? line2Width)) / 2), top: topH + gap },
+    ])
+    .png()
+    .toBuffer();
+}
+
 function fontFor(locale: string, role: "display" | "body" = "body") {
   if (locale === "zh") return { fontfile: FONT_FILES.cjk, family: "Noto Sans SC", wrap: "char" as const };
   if (role === "display") return { fontfile: FONT_FILES.display, family: DISPLAY_FAMILY, wrap: "word" as const };
@@ -147,6 +256,7 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
       throw new TypesettingError(`safeZone escapes panel at ${panel.panelId}`);
     }
     const isDialogue = panel.type === "dialogue";
+    const isCoverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
     const foreground = panel.pageNumber === 0 || isDialogue ? (isDialogue ? "#141414" : "#f3eadb") : "#141414";
     const block = await textBlock(panel, zone, width, height, options.locale ?? "ru", foreground);
     const padX = isDialogue ? Math.round(block.blockHeight * 0.22) : 0;
@@ -158,19 +268,67 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
       height: Math.min(region.y + region.height, zone.y + block.blockHeight + padY) - Math.max(region.y, zone.y - padY),
     };
     const criticalAreas = [...globalCriticalAreas, ...panel.criticalAreas.map((area) => pixelRect(area, width, height))];
-    if (criticalAreas.some((area) => intersects(rect, area)) || placedRects.some((area) => intersects(rect, area))) {
+    if (!isDialogue && (criticalAreas.some((area) => intersects(rect, area)) || placedRects.some((area) => intersects(rect, area)))) {
       throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
     }
     const background = panel.pageNumber === 0 && !isDialogue ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f6e7b4";
     const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
     const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
     if (isDialogue) {
-      const target = panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: rect.x + rect.width / 2, y: rect.y + rect.height + 20 };
-      const overlay = buildDialogueOverlay(rect, target, region, [...criticalAreas, ...placedRects], "#ffffff", "#141414");
+      const contentW = block.blockWidth - block.padding * 2;
+      const contentH = block.blockHeight - block.padding * 2;
+      let chosenRect = rect;
+      let foundOval = false;
+      for (const factor of [1, 0.92, 0.84, 0.76, 0.68, 0.58, 0.48, 0.4]) {
+        const ovalW = Math.min(region.width, Math.max(contentW + 8, Math.ceil((contentW * 1.26 + 14) * factor)));
+        const ovalH = Math.min(region.height, Math.max(contentH + 6, Math.ceil((contentH * 1.36 + 12) * factor)));
+        const candidates = [
+          { x: Math.round(zone.x + zone.width / 2 - ovalW / 2), y: Math.round(zone.y + zone.height / 2 - ovalH / 2) },
+          { x: zone.x, y: zone.y },
+          { x: zone.x + zone.width - ovalW, y: zone.y },
+          { x: zone.x, y: zone.y + zone.height - ovalH },
+        ];
+        let found = false;
+        for (const c of candidates) {
+          const ovalX = Math.max(region.x, Math.min(c.x, region.x + region.width - ovalW));
+          const ovalY = Math.max(region.y, Math.min(c.y, region.y + region.height - ovalH));
+          const candidate = { x: ovalX, y: ovalY, width: ovalW, height: ovalH };
+          if (candidate.width < contentW + 4 || candidate.height < contentH + 4) continue;
+          if (!criticalAreas.some((area) => intersects(candidate, area)) && !placedRects.some((area) => intersects(candidate, area))) {
+            chosenRect = candidate;
+            found = true;
+            foundOval = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (!foundOval) throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
+      const ovalX = chosenRect.x;
+      const ovalY = chosenRect.y;
+      const ovalW = chosenRect.width;
+      const ovalH = chosenRect.height;
+      const target = panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: ovalX + ovalW / 2, y: ovalY + ovalH + 20 };
+      const overlay = buildDialogueOverlay(chosenRect, target, region, [...criticalAreas, ...placedRects], "#ffffff", "#141414");
       composites.push({ input: overlay.svg, left: overlay.left, top: overlay.top });
-      composites.push({ input: block.buffer, left: textLeft, top: textTop });
+      composites.push({
+        input: block.buffer,
+        left: ovalX + Math.round((ovalW - contentW) / 2),
+        top: ovalY + Math.round((ovalH - contentH) / 2),
+      });
+    } else if (isCoverTitle) {
+      const masthead = await buildComicMasthead(panel.text, options.locale ?? "ru", width);
+      if (masthead) {
+        const mm = await sharp(masthead).metadata();
+        const mw = mm.width ?? width;
+        const mh = mm.height ?? Math.round(height * 0.16);
+        const left = Math.max(8, Math.round((width - mw) / 2));
+        const top = Math.max(Math.round(height * 0.03), Math.min(zone.y, Math.round(height * 0.06)));
+        composites.push({ input: masthead, left, top });
+        placedRects.push({ x: left, y: top, width: mw, height: mh });
+        continue;
+      }
     } else {
-      const isCoverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
       const shape = panel.pageNumber === 0 && !isCoverTitle
         ? `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" fill="${background}" fill-opacity="0.9"/><rect x="0" y="0" width="5" height="${rect.height}" fill="#e0522d"/>`
         : isCoverTitle
