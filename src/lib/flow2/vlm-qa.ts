@@ -74,7 +74,7 @@ function toBase64DataUri(buffer: Buffer): string {
 class AitunnelVlmReviewer implements VlmReviewer {
   async review(imageBase64: string, stage: VlmStage, context: string) {
     const systemPrompt = stage === "A"
-      ? "You are a visual QA reviewer for comic book artwork. Check if safeZone frames (marked P1, P2, etc.) overlap faces, hands, or important objects. Also check if the image contains any standalone text/letters/words that should NOT be there. Respond with JSON."
+      ? "You are a visual QA reviewer for comic book artwork. Our QA tool has overlaid thin colored rectangles and small P1/P2 labels onto the image to mark where text will later be placed — those rectangles and P1/P2 labels are OUR debug overlays, NOT part of the artwork, so NEVER report them as unwanted text or drawing defects. Check ONLY two things: (1) whether the marked safeZone rectangles overlap character faces, hands, or key story objects, and (2) whether the underlying artwork itself contains painted letters, words, speech bubbles, or watermarks drawn by the artist. Respond with JSON."
       : "You are a visual QA reviewer for a finished comic book page with typeset text. Check readability of text, whether any content is cropped/cut off, and whether character faces are clear and not obscured. Respond with JSON.";
 
     const messages: ChatMessage[] = [

@@ -52,7 +52,7 @@ async function textBlock(panel: PanelScript & { text: string }, zone: Rect, widt
         dpi: fontSize * 4,
         align: panel.type === "dialogue" ? "left" : "center",
         rgba: true,
-        spacing: Math.round(fontSize * 1.15),
+        spacing: Math.max(0, Math.round(fontSize * 0.15)),
         wrap: font.wrap,
       },
     });
@@ -66,27 +66,58 @@ async function textBlock(panel: PanelScript & { text: string }, zone: Rect, widt
   throw new TypesettingError(`Text does not fit safeZone at ${panel.panelId}`);
 }
 
-function dialogueShape(rect: Rect, target: { x: number; y: number }, background: string, foreground: string) {
+function buildDialogueOverlay(
+  rect: Rect,
+  target: { x: number; y: number },
+  region: Rect,
+  obstacles: Rect[],
+  background: string,
+  foreground: string,
+) {
   const centerX = rect.x + rect.width / 2;
   const centerY = rect.y + rect.height / 2;
   const dx = target.x - centerX;
   const dy = target.y - centerY;
-  const localX = target.x - rect.x;
-  const localY = target.y - rect.y;
-  const base = Math.max(8, Math.min(20, rect.width * 0.08));
-  let triangle: string;
-  if (Math.abs(dx) > Math.abs(dy)) {
-    const x = dx > 0 ? rect.width - base * 1.5 : base * 0.5;
-    const tipX = dx > 0 ? rect.width - 2 : 2;
-    const y = Math.max(base, Math.min(rect.height - base, localY));
-    triangle = `M${x} ${y - base / 2} L${tipX} ${y} L${x} ${y + base / 2} Z`;
-  } else {
-    const y = dy > 0 ? rect.height - base * 1.5 : base * 0.5;
-    const tipY = dy > 0 ? rect.height - 2 : 2;
-    const x = Math.max(base, Math.min(rect.width - base, localX));
-    triangle = `M${x - base / 2} ${y} L${x} ${tipY} L${x + base / 2} ${y} Z`;
+  const base = Math.max(12, Math.min(24, rect.width * 0.1));
+
+  for (const tailLen of [42, 26, 14]) {
+    let tipX = centerX;
+    let tipY = centerY;
+    let tri = "";
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const sign = dx >= 0 ? 1 : -1;
+      const edgeX = sign > 0 ? rect.x + rect.width : rect.x;
+      tipX = Math.round(Math.max(region.x + 1, Math.min(region.x + region.width - 1, edgeX + sign * Math.min(tailLen, Math.abs(dx) * 0.6))));
+      tipY = Math.round(Math.max(rect.y + base, Math.min(rect.y + rect.height - base, target.y)));
+      const half = Math.round(base / 2);
+      tri = `M${edgeX - rect.x} ${tipY - rect.y - half} L${tipX - rect.x} ${tipY - rect.y} L${edgeX - rect.x} ${tipY - rect.y + half} Z`;
+    } else {
+      const sign = dy >= 0 ? 1 : -1;
+      const edgeY = sign > 0 ? rect.y + rect.height : rect.y;
+      tipY = Math.round(Math.max(region.y + 1, Math.min(region.y + region.height - 1, edgeY + sign * Math.min(tailLen, Math.abs(dy) * 0.6))));
+      tipX = Math.round(Math.max(rect.x + base, Math.min(rect.x + rect.width - base, target.x)));
+      const half = Math.round(base / 2);
+      tri = `M${tipX - rect.x - half} ${edgeY - rect.y} L${tipX - rect.x} ${tipY - rect.y} L${tipX - rect.x + half} ${edgeY - rect.y} Z`;
+    }
+
+    const minX = Math.min(rect.x, tipX);
+    const minY = Math.min(rect.y, tipY);
+    const maxX = Math.max(rect.x + rect.width, tipX);
+    const maxY = Math.max(rect.y + rect.height, tipY);
+    const canvasW = maxX - minX + 4;
+    const canvasH = maxY - minY + 4;
+    if (minX < region.x || minY < region.y || maxX > region.x + region.width || maxY > region.y + region.height) continue;
+    const box = { x: minX, y: minY, width: canvasW, height: canvasH };
+    if (obstacles.some((area) => intersects(box, area))) continue;
+
+    const ox = 2 - minX + rect.x;
+    const oy = 2 - minY + rect.y;
+    const shape = `<path d="${tri}" transform="translate(2 2)" fill="${background}" stroke="${foreground}" stroke-width="1.5" stroke-linejoin="round"/><rect x="${ox}" y="${oy}" width="${rect.width}" height="${rect.height}" rx="14" fill="${background}" fill-opacity="0.98" stroke="${foreground}" stroke-width="1.5"/>`;
+    return { svg: Buffer.from(`<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: minX - 2, top: minY - 2 };
   }
-  return `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="16" fill="${background}" fill-opacity="0.96" stroke="${foreground}" stroke-width="1.5"/><path d="${triangle}" fill="${background}"/>`;
+
+  const shape = `<rect x="1" y="1" width="${rect.width - 2}" height="${rect.height - 2}" rx="14" fill="${background}" fill-opacity="0.98" stroke="${foreground}" stroke-width="1.5"/>`;
+  return { svg: Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: rect.x, top: rect.y };
 }
 
 export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], options: { width?: number; height?: number; criticalAreas?: Rect[]; locale?: string } = {}) {
@@ -115,13 +146,17 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
       throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
     }
     const background = panel.pageNumber === 0 || panel.type === "narration" ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f3eadb";
-    const shape = panel.type === "dialogue"
-      ? dialogueShape(rect, panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: rect.x, y: rect.y }, background, foreground)
-      : panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title")
+    if (panel.type === "dialogue") {
+      const target = panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: rect.x + rect.width / 2, y: rect.y + rect.height + 20 };
+      const overlay = buildDialogueOverlay(rect, target, region, [...criticalAreas, ...placedRects], background, foreground);
+      composites.push({ input: overlay.svg, left: overlay.left, top: overlay.top });
+    } else {
+      const shape = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title")
         ? `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" fill="${background}" fill-opacity="0.9"/><rect x="0" y="0" width="5" height="${rect.height}" fill="#e0522d"/>`
-        : `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="${panel.type === "dedication" ? 4 : 10}" fill="${background}" fill-opacity="0.95" stroke="${foreground}" stroke-width="1"/>`
-    const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
-    composites.push({ input: svg, left: rect.x, top: rect.y });
+        : `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="${panel.type === "dedication" ? 4 : 10}" fill="${background}" fill-opacity="0.95" stroke="${foreground}" stroke-width="1"/>`;
+      const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
+      composites.push({ input: svg, left: rect.x, top: rect.y });
+    }
     composites.push({ input: block.buffer, left: rect.x + block.padding, top: rect.y + block.padding });
     placedRects.push(rect);
   }
