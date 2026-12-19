@@ -32,11 +32,13 @@ function escapeMarkup(value: string) {
 
 async function textBlock(panel: PanelScript & { text: string }, zone: Rect, width: number, height: number, locale: string, foreground: string) {
   const font = fontFor(locale);
-  const padding = Math.max(3, Math.min(Math.round(width * 0.012), Math.round(zone.width * 0.045), Math.round(zone.height * 0.08)));
+  const padding = Math.max(5, Math.min(Math.round(width * 0.016), Math.round(zone.width * 0.06), Math.round(zone.height * 0.1)));
   const coverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
-  const text = `<span foreground="${foreground}">${escapeMarkup(panel.text)}</span>`;
+  const boldCaps = panel.type === "narration" || panel.type === "caption" || coverTitle || (panel.type === "dialogue" && panel.text.length <= 60);
+  const rawText = boldCaps ? panel.text.toLocaleUpperCase(locale) : panel.text;
+  const text = `<span${boldCaps ? ' font-weight="bold"' : ""} foreground="${foreground}">${escapeMarkup(rawText)}</span>`;
   const baseSize = coverTitle
-    ? Math.min(46, Math.max(10, Math.floor(height * 0.06)))
+    ? Math.min(120, Math.max(28, Math.floor(width * 0.13)))
     : panel.type === "caption"
       ? Math.min(34, Math.max(10, Math.floor(height * 0.045)))
       : panel.type === "dedication"
@@ -112,11 +114,11 @@ function buildDialogueOverlay(
 
     const ox = 2 - minX + rect.x;
     const oy = 2 - minY + rect.y;
-    const shape = `<path d="${tri}" transform="translate(2 2)" fill="${background}" stroke="${foreground}" stroke-width="1.5" stroke-linejoin="round"/><rect x="${ox}" y="${oy}" width="${rect.width}" height="${rect.height}" rx="14" fill="${background}" fill-opacity="0.98" stroke="${foreground}" stroke-width="1.5"/>`;
+    const shape = `<path d="${tri}" transform="translate(2 2)" fill="#ffffff" stroke="#141414" stroke-width="1.5" stroke-linejoin="round"/><ellipse cx="${ox + rect.width / 2}" cy="${oy + rect.height / 2}" rx="${rect.width / 2 - 1}" ry="${rect.height / 2 - 1}" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>`;
     return { svg: Buffer.from(`<svg width="${canvasW}" height="${canvasH}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: minX - 2, top: minY - 2 };
   }
 
-  const shape = `<rect x="1" y="1" width="${rect.width - 2}" height="${rect.height - 2}" rx="14" fill="${background}" fill-opacity="0.98" stroke="${foreground}" stroke-width="1.5"/>`;
+  const shape = `<ellipse cx="${rect.width / 2}" cy="${rect.height / 2}" rx="${rect.width / 2 - 1}" ry="${rect.height / 2 - 1}" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>`;
   return { svg: Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: rect.x, top: rect.y };
 }
 
@@ -138,26 +140,47 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
     if (zone.x < region.x || zone.y < region.y || zone.x + zone.width > region.x + region.width + 1 || zone.y + zone.height > region.y + region.height + 1) {
       throw new TypesettingError(`safeZone escapes panel at ${panel.panelId}`);
     }
-    const foreground = panel.type === "narration" || panel.type === "dedication" || panel.pageNumber === 0 ? "#f3eadb" : "#1c1b2e";
+    const isDialogue = panel.type === "dialogue";
+    const foreground = panel.pageNumber === 0 || isDialogue ? (isDialogue ? "#141414" : "#f3eadb") : "#141414";
     const block = await textBlock(panel, zone, width, height, options.locale ?? "ru", foreground);
-    const rect = { x: zone.x, y: zone.y, width: block.blockWidth, height: block.blockHeight };
+    const padX = isDialogue ? Math.round(block.blockHeight * 0.22) : 0;
+    const padY = isDialogue ? Math.round(block.blockHeight * 0.14) : 0;
+    const rect = {
+      x: Math.max(region.x, zone.x - padX),
+      y: Math.max(region.y, zone.y - padY),
+      width: Math.min(region.x + region.width, zone.x + block.blockWidth + padX) - Math.max(region.x, zone.x - padX),
+      height: Math.min(region.y + region.height, zone.y + block.blockHeight + padY) - Math.max(region.y, zone.y - padY),
+    };
     const criticalAreas = [...globalCriticalAreas, ...panel.criticalAreas.map((area) => pixelRect(area, width, height))];
     if (criticalAreas.some((area) => intersects(rect, area)) || placedRects.some((area) => intersects(rect, area))) {
       throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
     }
-    const background = panel.pageNumber === 0 || panel.type === "narration" ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f3eadb";
-    if (panel.type === "dialogue") {
+    const background = panel.pageNumber === 0 && !isDialogue ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f6e7b4";
+    if (isDialogue) {
       const target = panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: rect.x + rect.width / 2, y: rect.y + rect.height + 20 };
-      const overlay = buildDialogueOverlay(rect, target, region, [...criticalAreas, ...placedRects], background, foreground);
+      const overlay = buildDialogueOverlay(rect, target, region, [...criticalAreas, ...placedRects], "#ffffff", "#141414");
       composites.push({ input: overlay.svg, left: overlay.left, top: overlay.top });
     } else {
-      const shape = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title")
+      const isCoverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
+      const shape = panel.pageNumber === 0 && !isCoverTitle
         ? `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" fill="${background}" fill-opacity="0.9"/><rect x="0" y="0" width="5" height="${rect.height}" fill="#e0522d"/>`
-        : `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="${panel.type === "dedication" ? 4 : 10}" fill="${background}" fill-opacity="0.95" stroke="${foreground}" stroke-width="1"/>`;
-      const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
-      composites.push({ input: svg, left: rect.x, top: rect.y });
+        : isCoverTitle
+          ? `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" fill="#0b1026" fill-opacity="0.0"/>`
+          : `<rect x="0" y="0" width="${rect.width}" height="${rect.height}" rx="${panel.type === "dedication" ? 4 : 2}" fill="${background}" fill-opacity="0.97" stroke="#141414" stroke-width="1.5"/>`;
+      if (!isCoverTitle) {
+        const svg = Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`);
+        composites.push({ input: svg, left: rect.x, top: rect.y });
+      }
+      const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
+      const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
+      if (isCoverTitle) {
+        const navyShadow = await sharp(block.buffer).tint({ r: 11, g: 16, b: 38 }).png().toBuffer();
+        const coralShadow = await sharp(block.buffer).tint({ r: 224, g: 82, b: 45 }).png().toBuffer();
+        composites.push({ input: navyShadow, left: textLeft - 2, top: textTop + 4 });
+        composites.push({ input: coralShadow, left: textLeft + 3, top: textTop + 2 });
+      }
+      composites.push({ input: block.buffer, left: textLeft, top: textTop });
     }
-    composites.push({ input: block.buffer, left: rect.x + block.padding, top: rect.y + block.padding });
     placedRects.push(rect);
   }
   return sharp(source).composite(composites).png().toBuffer();

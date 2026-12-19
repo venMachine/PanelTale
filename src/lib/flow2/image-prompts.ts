@@ -60,6 +60,14 @@ function artOnlySuffix(): string {
   return "IMPORTANT: Do NOT draw any text, letters, words, speech bubbles, captions, labels, signs with writing, or subtitles anywhere in the image. The image must contain only artwork. Safe zones must remain as calm, uncluttered background areas suitable for later text overlay.";
 }
 
+function comicCoverSuffix(): string {
+  return "Commercial superhero comic book cover quality. Dramatic cinematic composition (heroic low-angle or back-to-back heroes), strong foreshortening, glowing rim light separating characters from a detailed atmospheric background, rich material textures, high-contrast color grading (warm subject against cool background). Leave the top 18-22% of the image as clean atmospheric sky/negative space for a bold full-width comic masthead logo.";
+}
+
+function comicPageSuffix(): string {
+  return "Render a true multi-panel comic book page: crisp thin black panel borders separated by clean white gutters (4-8px), following the exact normalized panel regions. NEVER make a uniform slideshow of identical stacked rectangles: use varied panel widths and heights, a wide establishing shot, dynamic diagonal action with foreshortening, tight close-up reaction shots (shot/reverse-shot for dialogue), and a wide cinematic final panel. Cinematic lighting with deep shadows, neon/rim highlights, shallow depth of field in backgrounds, expressive adult or teen facial anatomy (not flat children's-book clipart).";
+}
+
 function inImageSuffix(locale: string): string {
   return `IMPORTANT: All text shown in the panels — including the title and any captions — must be rendered directly inside the image by the image model. Place each text string inside its corresponding safeZone area. Use the exact locale language (${locale}) for all text.`;
 }
@@ -88,6 +96,8 @@ export function buildFlow2CoverPrompt(input: Flow2CoverPromptInput): string {
       ? "Cover panels (safeZone is a calm background area for later text overlay):"
       : "Cover panels (render text directly inside each safeZone):",
     ...script.cover.panels.map((p) => panelBlock(p, textMode)),
+    "",
+    comicCoverSuffix(),
     "",
     textMode === "art-only" ? artOnlySuffix() : inImageSuffix(script.locale),
   ];
@@ -129,6 +139,8 @@ export function buildFlow2PagePrompt(input: Flow2PagePromptInput): string {
       ? "Panels (safeZone is a calm background area for later text overlay):"
       : "Panels (render all text directly inside each safeZone):",
     ...page.panels.map((p) => panelBlock(p, textMode)),
+    "",
+    comicPageSuffix(),
     "",
     textMode === "art-only" ? artOnlySuffix() : inImageSuffix(script.locale),
   ];
