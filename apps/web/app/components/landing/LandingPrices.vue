@@ -24,6 +24,51 @@ const offerPath = (format: BookFormat) =>
 watch(selectedStyle, () => {
   if (!pageOptions.value.includes(selectedPages.value)) selectedPages.value = pageOptions.value[0]!;
 });
+
+useGsapReveal(root, (gsap, rootElement) => {
+  const media = gsap.matchMedia();
+  media.add("(min-width: 1024px)", () => {
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement.querySelector(".prices"),
+        start: "top 88%",
+        end: "center 58%",
+        scrub: 0.7,
+      },
+    });
+    timeline
+      .fromTo(rootElement.querySelector(".offer--main"),
+        { x: -26, scale: 0.97, transformOrigin: "50% 30%" },
+        { x: 0, scale: 1, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".offer:not(.offer--main)"),
+        { x: 26, scale: 0.97, transformOrigin: "50% 30%" },
+        { x: 0, scale: 1, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".price-config"),
+        { y: 14 },
+        { y: 0, ease: "none" }, 0);
+  });
+  media.add("(max-width: 1023px)", () => {
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement.querySelector(".prices"),
+        start: "top 90%",
+        end: "center 62%",
+        scrub: 0.7,
+      },
+    });
+    timeline
+      .fromTo(rootElement.querySelector(".offer--main"),
+        { y: 24 },
+        { y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".offer:not(.offer--main)"),
+        { y: 40 },
+        { y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".price-config"),
+        { y: 14 },
+        { y: 0, ease: "none" }, 0);
+  });
+  return () => media.revert();
+});
 </script>
 
 <template>
@@ -53,8 +98,8 @@ watch(selectedStyle, () => {
         <p class="price-config__summary" aria-live="polite">{{ selectionSummary }}</p>
         <p class="price-config__note">{{ t("prices.variable") }}</p>
       </div>
-      <div class="prices">
-        <article class="offer offer--main">
+      <div class="prices" :class="{ 'prices--single': locale !== 'ru' }">
+        <article v-if="locale === 'ru'" class="offer offer--main">
           <figure class="offer__visual">
             <img src="/img/price-print.webp" width="2752" height="1536" loading="lazy" decoding="async" :alt="t('hero.imageAlt')" />
           </figure>
@@ -137,6 +182,9 @@ watch(selectedStyle, () => {
   grid-template-columns: 7fr 5fr;
   gap: var(--s8);
   align-items: start;
+}
+.prices--single {
+  grid-template-columns: minmax(0, 620px);
 }
 .offer {
   display: grid;

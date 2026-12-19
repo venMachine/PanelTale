@@ -4,25 +4,33 @@ import { STYLES } from "~/data/catalog";
 import { formatRetailPrice, getRetailPrice } from "~/data/pricing";
 
 const { t, locale } = useI18n();
+const localePath = useLocalePath();
 const route = useRoute();
 const router = useRouter();
-const { bookPath, occasionId, styleId, pageCount, format } = useBookQuery();
+const { bookPath, occasionId, styleId, pageCount, format, printAvailable } = useBookQuery();
 const selectedFormat = ref<"print" | "digital">(format.value);
+const formatOptions = computed<Array<"print" | "digital">>(() => (printAvailable.value ? ["print", "digital"] : ["digital"]));
+const backendNote = ref(false);
 const bookSpread = ref<HTMLElement | null>(null);
 const formatButtons = ref<HTMLButtonElement[]>([]);
 const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]);
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
-const hasStoryFrames = computed(() => styleId.value === "manga" || styleId.value === "superhero");
-const detailFrame = computed(() => `/img/story-${styleId.value}-detail.webp`);
-const reactionFrame = computed(() => `/img/story-${styleId.value}-reaction.webp`);
-const widePanelPositions: Record<string, string> = {
-  manga: "74% 20%",
-  superhero: "50% 20%",
-  fairytale: "50% 32%",
-  webtoon: "50% 22%",
-};
-const widePanelPosition = computed(() => widePanelPositions[styleId.value] ?? "50% 25%");
 const backPath = computed(() => bookPath("/create/story"));
+const { startPreview, fetchPreview, checkout } = useBookDraft();
+const checkoutPending = ref(false);
+const checkoutError = ref("");
+const previewState = ref<{ status: "not_started" | "queued" | "cover" | "page" | "ready" | "error"; coverUrl: string | null; pageUrl: string | null; provider?: "test" | "live" }>({
+  status: "not_started",
+  coverUrl: null,
+  pageUrl: null,
+});
+const previewReady = computed(() => previewState.value.status === "ready");
+const previewStatusText = computed(() =>
+  previewState.value.status === "ready" && previewState.value.provider === "live"
+    ? t("create.preview.genStatus.readyLive")
+    : t(`create.preview.genStatus.${previewState.value.status}`),
+);
+let previewPoll: ReturnType<typeof setInterval> | null = null;
 const selectedPrice = computed(() => priceLabel(selectedFormat.value));
 const priceLabel = (value: "print" | "digital") =>
   formatRetailPrice(getRetailPrice(styleId.value, pageCount.value, value), locale.value);
@@ -48,10 +56,8 @@ onMounted(async () => {
   if (!bookSpread.value || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const { gsap } = await import("gsap");
   const cover = bookSpread.value.querySelector(".book-page--cover");
-  const page = bookSpread.value.querySelector(".book-page--first");
   bookAnimations = [
     gsap.fromTo(cover, { opacity: 0, rotationY: -22, x: -22 }, { opacity: 1, rotationY: 0, x: 0, duration: 0.72, ease: "power3.out", clearProps: "transform,opacity" }),
-    gsap.fromTo(page, { opacity: 0, rotationY: 34, x: 28 }, { opacity: 1, rotationY: 0, x: 0, duration: 0.82, delay: 0.12, ease: "power3.out", clearProps: "transform,opacity" }),
   ];
 });
 
@@ -59,11 +65,50 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", finishBookAnimation);
   window.removeEventListener("focus", finishBookAnimation);
   finishBookAnimation();
+  if (previewPoll) clearInterval(previewPoll);
 });
 
+onMounted(async () => {
+  try {
+    await startPreview();
+  } catch {
+    // статус покажет ошибку без потери данных
+  }
+  const update = async () => {
+    const state = await fetchPreview();
+    if (state) previewState.value = state;
+    if ((state?.status === "ready" || state?.status === "error") && previewPoll) {
+      clearInterval(previewPoll);
+      previewPoll = null;
+    }
+  };
+  await update();
+  if (previewState.value.status !== "ready" && previewState.value.status !== "error") {
+    previewPoll = setInterval(update, 3000);
+  }
+});
+
+async function onCheckout() {
+  if (!previewReady.value || checkoutPending.value) return;
+  checkoutPending.value = true;
+  checkoutError.value = "";
+  try {
+    window.location.href = await checkout();
+  } catch (error) {
+    checkoutError.value = error instanceof Error ? error.message : "checkout failed";
+  } finally {
+    checkoutPending.value = false;
+  }
+}
+
 function selectFormat(value: "print" | "digital") {
+  if (value === "print" && !printAvailable.value) return;
   selectedFormat.value = value;
   router.replace({ query: { ...route.query, f: value } });
+}
+
+function showBackendNote() {
+  backendNote.value = true;
 }
 
 function onFormatKeydown(event: KeyboardEvent) {
@@ -77,103 +122,44 @@ function onFormatKeydown(event: KeyboardEvent) {
 <template>
   <WizardShell
     world
+    class="preview-wizard"
     current="preview"
     :title="t('create.preview.title')"
-    :lead="t('create.preview.lead')"
+    :lead="''"
     :back-to="backPath"
     hide-nav
   >
     <div class="preview-scene">
-      <WizardWorld :image="occasionImage" />
-      <WizardMobileHero :image="occasionImage" :title="t('create.preview.title')" compact />
       <div class="book-column">
         <section class="book-stage" :aria-label="t('create.preview.spreadLabel')">
           <p class="book-stage__caption">{{ t("create.preview.firstSpread") }}</p>
+          <p class="book-stage__status" aria-live="polite">{{ previewStatusText }}</p>
           <div class="book-labels" aria-hidden="true">
             <span>{{ t("create.preview.cover") }}</span>
-            <span>{{ t("create.preview.pageOne") }}</span>
           </div>
           <div ref="bookSpread" class="book-spread">
             <div class="book-page book-page--cover">
-              <AppPicture
-                class="cover__picture"
-                :name="selectedStyle.wizardImage"
-                :widths="[320, 640]"
-                :width="640"
-                :height="960"
-                sizes="(max-width: 760px) 45vw, 350px"
+              <img
+                v-if="previewReady && previewState.coverUrl"
+                class="real-preview"
+                :src="previewState.coverUrl"
                 :alt="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
-                eager
+                referrerpolicy="no-referrer"
               />
+              <picture v-else class="cover__picture">
+                <source media="(max-width: 760px)" srcset="/img/figma/preview-mobile.png" />
+                <img src="/img/figma/preview-desktop.png" :alt="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })" />
+              </picture>
             </div>
-
-            <div class="book-page book-page--first">
-              <div class="comic-page__grid">
-                <div class="comic-panel comic-panel--wide" :style="{ '--panel-pos': widePanelPosition }">
-                  <AppPicture
-                    class="comic-panel__picture"
-                    :name="selectedStyle.wizardImage"
-                    :widths="[320, 640]"
-                    :width="640"
-                    :height="960"
-                    sizes="(max-width: 760px) 40vw, 320px"
-                    :alt="t('create.preview.panelOneAlt')"
-                    eager
-                  />
-                </div>
-                <div class="comic-panel comic-panel--left">
-                  <img
-                    v-if="hasStoryFrames"
-                    class="comic-panel__asset"
-                    :src="detailFrame"
-                    :width="styleId === 'manga' ? 250 : 260"
-                    height="300"
-                    :alt="t('create.preview.panelTwoAlt')"
-                  />
-                  <AppPicture
-                    v-else
-                    class="comic-panel__picture"
-                    :name="selectedStyle.wizardImage"
-                    :widths="[320, 640]"
-                    :width="640"
-                    :height="960"
-                    sizes="160px"
-                    :alt="t('create.preview.panelTwoAlt')"
-                  />
-                </div>
-                <div class="comic-panel comic-panel--right">
-                  <img
-                    v-if="hasStoryFrames"
-                    class="comic-panel__asset comic-panel__asset--reaction"
-                    :src="reactionFrame"
-                    :width="styleId === 'manga' ? 220 : 160"
-                    height="620"
-                    :alt="t('create.preview.panelThreeAlt')"
-                  />
-                  <AppPicture
-                    v-else
-                    class="comic-panel__picture"
-                    :name="selectedStyle.wizardImage"
-                    :widths="[320, 640]"
-                    :width="640"
-                    :height="960"
-                    sizes="160px"
-                    :alt="t('create.preview.panelThreeAlt')"
-                  />
-                </div>
-              </div>
+          </div>
+          <UiButton variant="secondary" class="regen" @click="showBackendNote"><AppIcon name="sparkle" :size="12" />{{ t("create.preview.regen") }}</UiButton>
+          <div class="locked-leaves" :aria-label="t('create.preview.lockedLabel')">
+            <div class="locked-leaves__title">
+              <AppIcon name="lock" :size="22" />
+              <p>{{ t("create.preview.lockedText") }}</p>
             </div>
           </div>
         </section>
-
-        <UiButton variant="secondary" class="regen"><AppIcon name="regen" />{{ t("create.preview.regen") }}</UiButton>
-
-        <div class="locked-leaves" :aria-label="t('create.preview.lockedLabel')">
-          <div class="locked-leaves__title">
-            <AppIcon name="lock" :size="22" />
-            <p>{{ t("create.preview.lockedText") }}</p>
-          </div>
-        </div>
       </div>
 
       <aside class="order-sheet" aria-labelledby="format-title">
@@ -182,7 +168,7 @@ function onFormatKeydown(event: KeyboardEvent) {
         <h2 id="format-title">{{ t("create.preview.format") }}</h2>
         <div class="formats" role="radiogroup" :aria-label="t('create.preview.format')" @keydown="onFormatKeydown">
           <button
-            v-for="format in (['print', 'digital'] as const)"
+            v-for="format in formatOptions"
             :key="format"
             ref="formatButtons"
             type="button"
@@ -209,27 +195,36 @@ function onFormatKeydown(event: KeyboardEvent) {
           </button>
         </div>
 
-        <div class="field email-field">
-          <label for="email">{{ t("create.preview.email") }}</label>
-          <input id="email" type="email" autocomplete="email" />
-        </div>
-
-        <UiButton block class="pay">{{ t("create.preview.pay", { price: selectedPrice }) }}</UiButton>
-        <small class="offer">{{ t("create.preview.offer") }} <NuxtLink to="/offer">{{ t("create.preview.offerLink") }}</NuxtLink></small>
+        <UiButton block class="pay" :disabled="!previewReady || checkoutPending" @click="onCheckout"><AppIcon name="sparkle" :size="12" />{{ checkoutPending ? t("create.preview.checkoutPending") : t("create.preview.pay", { price: selectedPrice }) }}</UiButton>
+        <small v-if="checkoutError" class="offer backend-note" aria-live="polite">{{ checkoutError }}</small>
+        <small v-if="backendNote" class="offer backend-note" aria-live="polite">{{ t("create.preview.backendNote") }}</small>
+        <small class="offer">
+          {{ t("create.preview.offer") }}
+          <NuxtLink :to="localePath('/offer')">{{ t("create.preview.offerLink") }}</NuxtLink>.
+          {{ t("footer.label") }}:
+          <NuxtLink :to="localePath('/privacy')">{{ t("footer.privacy") }}</NuxtLink>,
+          <NuxtLink :to="localePath('/consent')">{{ t("footer.consent") }}</NuxtLink>,
+          <NuxtLink :to="localePath('/delivery')">{{ t("footer.delivery") }}</NuxtLink>.
+        </small>
       </aside>
     </div>
+    <nav class="preview-mobile-nav" :aria-label="t('wizard.progressLabel')">
+      <UiButton variant="secondary" :to="backPath"><AppIcon name="arrow-left" :size="12" />{{ t("wizard.back") }}</UiButton>
+      <UiButton variant="secondary" :to="localePath('/account')">{{ t("nav.cabinet") }}</UiButton>
+    </nav>
   </WizardShell>
 </template>
 
 <style scoped>
 .preview-scene {
   position: relative;
+  margin-top: 168px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 370px;
-  gap: clamp(28px, 4vw, 48px);
+  grid-template-columns: minmax(0, 784px) 480px;
+  gap: 48px;
   align-items: start;
-  padding: 252px clamp(20px, 3vw, 36px) clamp(20px, 3vw, 36px);
-  overflow: hidden;
+  padding: 0 0 41px;
+  overflow: visible;
   border: 0;
   background: var(--ink);
 }
@@ -240,70 +235,78 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .book-stage {
   position: relative;
-  padding: 24px clamp(18px, 3vw, 36px) clamp(24px, 3vw, 36px);
+  height: 652px;
+  padding: 28px 32px 32px;
   overflow: hidden;
-  border: 1px solid rgb(243 234 219 / 0.2);
-  background: rgb(20 19 36 / 0.72);
-  color: var(--paper);
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
   perspective: 1600px;
 }
 .book-stage::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 32%;
-  height: 24%;
-  opacity: 0.25;
-  background: var(--halftone-dots);
-  pointer-events: none;
+  display: none;
 }
 .book-stage__caption {
-  margin-bottom: 22px;
-  color: var(--paper-on-ink);
-  font-size: 0.75rem;
+  position: absolute;
+  top: 28px;
+  left: 32px;
+  margin: 0;
+  color: var(--ink);
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 26px;
+  line-height: 24px;
+}
+.book-stage__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.real-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .book-labels {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  margin-bottom: 10px;
-  color: var(--paper-on-ink);
-  font-size: 0.75rem;
+  position: absolute;
+  top: 43px;
+  right: 32px;
+  display: flex;
+  margin: 0;
+  color: var(--ink-soft);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 12px;
+  line-height: 24px;
 }
 .book-spread {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  filter: drop-shadow(12px 18px 18px rgb(0 0 0 / 0.32));
-  transform-style: preserve-3d;
-}
-.book-spread::after {
-  content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 16px;
-  transform: translateX(-50%);
-  background: linear-gradient(90deg, transparent, rgb(28 27 46 / 0.24), transparent);
-  pointer-events: none;
+  top: 72px;
+  left: 32px;
+  z-index: 1;
+  width: 720px;
+  height: 480px;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  transform-style: preserve-3d;
 }
 .book-page {
   position: relative;
   min-width: 0;
-  aspect-ratio: 2 / 3;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--paper-deep);
   backface-visibility: hidden;
 }
 .book-page--cover {
-  transform-origin: 100% 50%;
-}
-.book-page--first {
-  transform-origin: 0 50%;
+  transform-origin: 50% 50%;
 }
 .cover__picture,
 .cover__picture :deep(img) {
@@ -313,79 +316,62 @@ function onFormatKeydown(event: KeyboardEvent) {
 .cover__picture :deep(img) {
   object-fit: cover;
 }
-.comic-page__grid {
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  grid-template-rows: 1.25fr 0.9fr;
-  gap: 6px;
-  padding: 8px;
-  background: var(--paper);
-}
-.comic-panel {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--ink);
-  background: var(--paper-deep);
-}
-.comic-panel--wide {
-  grid-column: 1 / -1;
-}
-.comic-panel__asset {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.comic-panel__asset--reaction {
-  object-position: 50% 28%;
-}
-.comic-panel__picture,
-.comic-panel__picture :deep(picture),
-.comic-panel__picture :deep(img) {
-  width: 100%;
-  height: 100%;
-}
-.comic-panel__picture :deep(img) {
-  object-fit: cover;
-}
-.comic-panel--wide .comic-panel__picture :deep(img) {
-  object-position: var(--panel-pos, 50% 25%);
-}
-.comic-panel--left .comic-panel__picture :deep(img) {
-  object-position: 20% 55%;
-}
-.comic-panel--right .comic-panel__picture :deep(img) {
-  object-position: 80% 72%;
-}
 .regen.btn--secondary {
-  margin-top: var(--s5);
-  border-color: rgb(243 234 219 / 0.38);
+  position: absolute;
+  top: 572px;
+  left: 32px;
+  width: 179px;
+  height: 48px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid rgb(27 31 54 / 0.2);
+  border-radius: 0;
   background: transparent;
-  color: var(--paper);
+  color: var(--ink);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
   box-shadow: none;
 }
+.regen.btn--secondary svg {
+  width: 12px;
+  height: 12px;
+}
 .regen.btn--secondary:hover {
-  border-color: var(--paper);
-  background: var(--paper);
-  color: var(--ink);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
 }
 .locked-leaves {
-  margin-top: var(--s6);
-  padding: 18px 0;
-  border-top: 1px solid rgb(243 234 219 / 0.26);
-  border-bottom: 1px solid rgb(243 234 219 / 0.26);
+  position: absolute;
+  top: 584px;
+  left: 451px;
+  width: 269px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .locked-leaves__title {
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  color: var(--paper-on-ink);
-  font-size: 0.875rem;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  line-height: 24px;
+}
+.locked-leaves__title p {
+  margin: 0;
+  white-space: nowrap;
 }
 .locked-leaves__title svg {
-  flex: 0 0 22px;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  color: var(--vermilion);
 }
 .locked-leaves__numbers {
   display: grid;
@@ -398,113 +384,128 @@ function onFormatKeydown(event: KeyboardEvent) {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgb(243 234 219 / 0.3);
-  color: var(--paper-on-ink);
+  border: 1px solid rgb(28 27 46 / 0.2);
+  color: var(--ink-soft);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 .order-sheet {
-  position: sticky;
-  top: 24px;
+  position: relative;
+  top: auto;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
   min-width: 0;
-  padding: 28px;
-  border: 1px solid rgb(243 234 219 / 0.58);
-  background: rgb(243 234 219 / 0.96);
+  height: 652px;
+  padding: 32px 36px 36px;
+  border: 0;
+  background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 28px 70px rgb(0 0 0 / 0.34);
+  box-shadow: none;
 }
-.order-sheet__caption {
-  color: var(--ink-soft);
-  font-size: 0.75rem;
-}
+.order-sheet__caption,
 .order-sheet__config {
-  margin-top: var(--s2);
-  color: var(--ink-soft);
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  display: none;
 }
 .order-sheet h2 {
-  margin-top: var(--s2);
-  margin-bottom: var(--s5);
-  font-size: 2rem;
-  letter-spacing: -0.04em;
+  margin: 0;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0;
 }
 .formats {
-  border-top: 1px solid rgb(28 27 46 / 0.22);
+  display: grid;
+  gap: 20px;
+  margin-top: 0;
+  border: 0;
 }
 .format-option {
   width: 100%;
+  height: 166px;
+  min-height: 0;
   display: block;
-  padding: 20px 0;
-  border: 0;
-  border-bottom: 1px solid rgb(28 27 46 / 0.22);
+  padding: 20px 24px;
+  border: 1px solid rgb(27 31 54 / 0.2);
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font-family: var(--font-text);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   text-align: left;
   cursor: pointer;
+  transition: border-color 160ms ease;
 }
 .format-option--selected {
-  padding-inline: 12px;
-  background: var(--paper-deep);
-  box-shadow: inset 3px 0 0 var(--vermilion);
+  margin: 0;
+  padding: 20px 24px;
+  border-color: rgb(224 82 45 / 0.7);
+  background: transparent;
+  box-shadow: none;
 }
 .format-option__heading {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 8px;
+  gap: 12px;
 }
 .format-option__heading strong {
-  font-family: var(--font-display);
-  font-size: 1.125rem;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 22px;
   font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
+  line-height: 24px;
+  letter-spacing: 0;
 }
 .format-option__marker {
-  width: 12px;
-  height: 12px;
-  margin-top: 5px;
-  border: 1px solid var(--ink);
-  border-radius: 0;
-  transform: rotate(45deg);
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  border: 1px solid rgb(27 31 54 / 0.15);
+  border-radius: 50%;
+  transform: none;
 }
 .format-option__marker svg {
   display: none;
 }
 .format-option--selected .format-option__marker {
   border-color: var(--vermilion);
+  background: transparent;
+}
+.format-option--selected .format-option__marker::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
   background: var(--vermilion);
 }
 
 .format-option__price {
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  line-height: 1;
-  letter-spacing: -0.04em;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0;
   white-space: nowrap;
 }
 .format-option__list {
   display: grid;
   gap: 10px;
-  margin-top: 16px;
-  padding-left: 28px;
+  margin-top: 10px;
+  padding-left: 30px;
 }
 .format-option__list > span {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  color: var(--ink);
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  gap: 0;
+  color: var(--ink-soft);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  line-height: 24px;
 }
 .format-option__list svg {
-  flex: 0 0 17px;
-  margin-top: 1px;
-  color: var(--ink-soft);
+  display: none;
 }
 .field {
   display: grid;
@@ -540,83 +541,233 @@ function onFormatKeydown(event: KeyboardEvent) {
   margin-top: var(--s6);
 }
 .pay {
-  margin-top: var(--s5);
+  position: static;
+  width: 100%;
+  height: 60px;
+  min-height: 0;
+  margin: auto 0 0;
+  border: 0;
+  border-radius: 0;
+  background: #e85336;
+  color: var(--ink);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.pay:disabled {
+  opacity: 0.45;
+}
+.pay:hover:not(:disabled) {
+  background: #f05e41;
 }
 .offer {
+  position: static;
   display: block;
-  margin-top: var(--s4);
+  width: 100%;
+  margin: 0;
   color: var(--ink-soft);
-  font-size: 0.75rem;
-  line-height: 1.45;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  line-height: 24px;
+}
+.offer.backend-note {
+  z-index: 2;
+  padding: 8px;
+  background: var(--paper);
+}
+.backend-note {
+  color: var(--vermilion);
+  font-weight: 600;
+}
+.preview-mobile-nav {
+  display: none;
+}
+@media (max-width: 1200px) {
+  .preview-scene {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 480px);
+    gap: 32px;
+    padding: 0 40px 40px;
+  }
+  .book-stage {
+    height: auto;
+    min-height: 560px;
+    padding-bottom: 110px;
+  }
+  .book-spread {
+    width: min(720px, calc(100% - 64px));
+    height: auto;
+    aspect-ratio: 3 / 2;
+  }
+  .locked-leaves {
+    top: auto;
+    bottom: 24px;
+    left: 32px;
+    width: calc(100% - 64px);
+  }
+  .order-sheet {
+    padding: 28px 32px 32px;
+  }
 }
 @media (max-width: 1100px) {
-  .preview-scene {
-    grid-template-columns: minmax(0, 1fr) 330px;
-    gap: 28px;
+  .preview-wizard.wizard--world :deep(.wizard__head) {
+    position: static;
+    margin-bottom: 24px;
   }
-  .order-sheet {
-    padding: 22px;
+  .preview-wizard.wizard--world :deep(.wizard__head h1) {
+    font-size: 40px;
   }
-}
-@media (max-width: 900px) {
   .preview-scene {
+    margin-top: 0;
     grid-template-columns: 1fr;
-    gap: 32px;
-    padding: 0 0 32px;
-  }
-  .book-column,
-  .order-sheet {
-    margin-inline: 16px;
+    gap: 20px;
+    padding: 0 0 20px;
   }
   .book-column {
-    max-width: 760px;
+    max-width: none;
     width: 100%;
-    margin-inline: auto;
+    margin: 0;
+  }
+  .book-stage {
+    min-height: 600px;
+  }
+  .book-spread {
+    width: min(720px, calc(100% - 64px));
+  }
+  .locked-leaves {
+    bottom: 32px;
   }
   .order-sheet {
-    position: static;
-    max-width: 620px;
+    position: relative;
+    max-width: none;
     width: 100%;
-    margin-inline: auto;
+    margin: 0;
+    box-shadow: none;
   }
 }
 @media (max-width: 760px) {
+  .preview-wizard :deep(.wizard__main) {
+    padding-bottom: 0;
+  }
+  .preview-scene {
+    margin-top: 36px;
+  }
   .book-stage {
-    margin-inline: -8px;
-    padding: 18px 8px 20px;
+    height: 500px;
+    min-height: 0;
+    padding: 0;
   }
   .book-stage__caption {
-    margin-bottom: 16px;
-    padding-inline: 4px;
+    top: 20px;
+    left: 20px;
+    font-size: 22px;
   }
   .book-labels {
-    padding-inline: 4px;
+    top: 32px;
+    right: 20px;
+    font-size: 11px;
   }
   .book-spread {
-    gap: 3px;
-    filter: drop-shadow(6px 10px 10px rgb(0 0 0 / 0.28));
+    top: 60px;
+    left: 20px;
+    right: auto;
+    width: calc(100% - 40px);
+    height: auto;
+    aspect-ratio: 3 / 2;
   }
-  .comic-page__grid {
-    gap: 3px;
-    padding: 4px;
+  .regen.btn--secondary {
+    top: 336px;
+    left: 20px;
+    right: auto;
+    width: calc(100% - 40px);
+    height: 48px;
+    font-size: 13px;
   }
-  .regen {
-    width: 100%;
+  .locked-leaves {
+    top: 400px;
+    bottom: auto;
+    left: 20px;
+    right: auto;
+    width: calc(100% - 40px);
   }
-  .locked-leaves__numbers {
-    gap: 5px;
-  }
-  .locked-leaves__numbers span {
-    font-size: 0.6875rem;
+  .locked-leaves__title {
+    gap: 7px;
+    font-size: 12px;
   }
   .order-sheet {
-    padding: 22px;
-    box-shadow: 0 20px 44px rgb(0 0 0 / 0.32);
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    gap: 16px;
   }
-}
-@media (min-width: 761px) and (max-width: 1050px) {
-  .preview-scene {
-    padding-top: 32px;
+  .order-sheet h2 {
+    position: static;
+    font-size: 24px;
+  }
+  .formats {
+    position: static;
+    width: 100%;
+    gap: 16px;
+    margin: 0;
+  }
+  .format-option,
+  .format-option--selected {
+    height: 120px;
+    min-height: 0;
+    padding: 16px 18px;
+  }
+  .format-option__heading {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .format-option__heading strong,
+  .format-option__price {
+    font-size: 19px;
+    line-height: 24px;
+  }
+  .format-option__marker {
+    width: 16px;
+    height: 16px;
+    margin-top: 4px;
+  }
+  .format-option__list {
+    gap: 8px;
+    margin-top: 8px;
+    padding-left: 26px;
+  }
+  .format-option__list > span {
+    font-size: 11px;
+    line-height: 24px;
+  }
+  .format-option__list > span:nth-child(3) {
+    display: none;
+  }
+  .pay {
+    height: 56px;
+    min-height: 0;
+    margin-top: 4px;
+  }
+  .offer {
+    font-size: 12px;
+  }
+  .preview-mobile-nav {
+    display: grid;
+    grid-template-columns: 97px minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 24px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .preview-mobile-nav :deep(.btn) {
+    min-height: 52px;
+    padding: 0 12px;
+    border: 1px solid rgb(243 234 219 / 0.2);
+    background: transparent;
+    color: var(--paper);
+    font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 24px;
+    box-shadow: none;
   }
 }
 </style>

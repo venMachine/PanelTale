@@ -1,47 +1,231 @@
 <script setup lang="ts">
 import WizardShell from "~/components/wizard/WizardShell.vue";
-import { STYLES } from "~/data/catalog";
+import { useBookDraft } from "~/composables/useBookDraft";
+
+type StoryStatus =
+  | "idle"
+  | "checking_model"
+  | "writing_story"
+  | "building_panels"
+  | "saving"
+  | "story_ready"
+  | "story_error"
+  | "story_stale";
 
 const { t } = useI18n();
 const { bookPath, occasionId, styleId } = useBookQuery();
-const activeQuestion = ref(0);
-const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]);
+const { draft, syncError } = useBookDraft();
+const { csrfToken } = useAuth();
+const config = useRuntimeConfig();
+const apiBase = (config.public.apiBase as string) || "";
+
+const status = ref<StoryStatus>("idle");
+const attempts = ref(0);
+const title = ref("");
+const logline = ref("");
+const errorText = ref("");
+const polling = ref(false);
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+const MAX_ATTEMPTS = 3;
+
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
-const storyboard = ref<HTMLElement | null>(null);
-const pages = ["scene1", "scene2", "scene3", "scene4", "scene5", "scene6", "scene7", "scene8"];
+const styleImage = computed(() => `stylecover-${styleId.value}`);
 const backPath = computed(() => bookPath("/create/heroes"));
 const nextPath = computed(() => bookPath("/preview"));
-let arranging = false;
+
+const canGenerate = computed(() => draft.wishes.trim().length > 0 && !polling.value && attempts.value < MAX_ATTEMPTS);
+const canProceed = computed(() => status.value === "story_ready");
+const attemptsLeft = computed(() => MAX_ATTEMPTS - attempts.value);
+
+const progressSteps: StoryStatus[] = ["checking_model", "writing_story", "building_panels", "saving"];
+const currentProgressIndex = computed(() => {
+  const idx = progressSteps.indexOf(status.value);
+  return idx >= 0 ? idx : -1;
+});
 
 useHead({ title: () => `${t("create.story.title")} | PanelTale` });
 
-async function arrangeStoryboard() {
-  if (arranging || !storyboard.value || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  arranging = true;
-  const { gsap } = await import("gsap");
-  const panels = storyboard.value.querySelectorAll<HTMLElement>(".story-page");
-  gsap.killTweensOf(panels);
-  gsap.fromTo(
-    panels,
-    {
-      opacity: 0.3,
-      x: (index) => (index % 2 === 0 ? -28 : 28),
-      y: (index) => 34 + (index % 3) * 16,
-      rotation: (index) => (index % 2 === 0 ? -4 : 4),
-    },
-    {
-      opacity: 1,
-      x: 0,
-      y: 0,
-      rotation: 0,
-      duration: 0.58,
-      stagger: 0.045,
-      ease: "power3.out",
-      clearProps: "transform,opacity",
-      onComplete: () => { arranging = false; },
-    },
-  );
+function authHeaders() {
+  return csrfToken.value ? { "x-pt-csrf": csrfToken.value } : {};
 }
+
+function draftHeaders() {
+  const raw = localStorage.getItem("pt_draft_ref");
+  if (!raw) return {};
+  try {
+    const ref = JSON.parse(raw) as { token: string };
+    return ref.token ? { "x-draft-token": ref.token } : {};
+  } catch {
+    return {};
+  }
+}
+
+function getDraftRef(): { id: string; token: string } | null {
+  const raw = localStorage.getItem("pt_draft_ref");
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as { id: string; token: string };
+  } catch {
+    return null;
+  }
+}
+
+async function startGeneration() {
+  if (!canGenerate.value) return;
+  const ref = getDraftRef();
+  if (!ref) {
+    errorText.value = t("create.story.errors.noDraft");
+    return;
+  }
+
+  errorText.value = "";
+  status.value = "checking_model";
+  polling.value = true;
+  attempts.value += 1;
+
+  try {
+    const res = await fetch(`${apiBase}/api/drafts/${ref.id}/story/generate`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "content-type": "application/json",
+        ...authHeaders(),
+        ...draftHeaders(),
+      },
+      body: JSON.stringify({ wishes: draft.wishes }),
+    });
+
+    if (!res.ok) {
+      status.value = "story_error";
+      errorText.value = t("create.story.errors.generateFailed", { status: res.status });
+      polling.value = false;
+      return;
+    }
+
+    void pollStatus(ref.id);
+  } catch {
+    status.value = "story_error";
+    errorText.value = t("create.story.errors.network");
+    polling.value = false;
+  }
+}
+
+async function pollStatus(draftId: string) {
+  const ref = getDraftRef();
+  if (!ref) return;
+
+  const headers: Record<string, string> = {
+    ...authHeaders(),
+    ...draftHeaders(),
+  };
+
+  async function tick() {
+    try {
+      const res = await fetch(`${apiBase}/api/drafts/${draftId}/story`, {
+        credentials: "include",
+        headers,
+      });
+
+      if (!res.ok) {
+        if (res.status === 404) {
+          pollTimer = setTimeout(tick, 2000);
+          return;
+        }
+        status.value = "story_error";
+        errorText.value = t("create.story.errors.pollFailed");
+        polling.value = false;
+        return;
+      }
+
+      const data = (await res.json()) as {
+        status: StoryStatus;
+        title?: string;
+        logline?: string;
+        error?: string;
+      };
+
+      if (data.status === "story_ready") {
+        status.value = "story_ready";
+        title.value = data.title || "";
+        logline.value = data.logline || "";
+        polling.value = false;
+        return;
+      }
+
+      if (data.status === "story_error") {
+        status.value = "story_error";
+        errorText.value = data.error || t("create.story.errors.generateFailed", { status: "error" });
+        polling.value = false;
+        return;
+      }
+
+      if (["checking_model", "writing_story", "building_panels", "saving"].includes(data.status)) {
+        status.value = data.status;
+        pollTimer = setTimeout(tick, 1500);
+        return;
+      }
+
+      pollTimer = setTimeout(tick, 2000);
+    } catch {
+      status.value = "story_error";
+      errorText.value = t("create.story.errors.network");
+      polling.value = false;
+    }
+  }
+
+  await tick();
+}
+
+function restoreFromStatus() {
+  const ref = getDraftRef();
+  if (!ref) return;
+
+  const headers: Record<string, string> = {
+    ...authHeaders(),
+    ...draftHeaders(),
+  };
+
+  fetch(`${apiBase}/api/drafts/${ref.id}/story`, {
+    credentials: "include",
+    headers,
+  })
+    .then((res) => {
+      if (!res.ok) return null;
+      return res.json() as Promise<{
+        status: StoryStatus;
+        title?: string;
+        logline?: string;
+      }>;
+    })
+    .then((data) => {
+      if (!data) return;
+      if (data.status === "story_ready") {
+        status.value = "story_ready";
+        title.value = data.title || "";
+        logline.value = data.logline || "";
+      } else if (data.status === "story_stale") {
+        status.value = "story_stale";
+        errorText.value = t("create.story.errors.stale");
+        polling.value = false;
+      } else if (["checking_model", "writing_story", "building_panels", "saving"].includes(data.status)) {
+        status.value = data.status;
+        polling.value = true;
+        void pollStatus(ref.id);
+      }
+    })
+    .catch(() => {
+      // silent
+    });
+}
+
+onMounted(() => {
+  restoreFromStatus();
+});
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearTimeout(pollTimer);
+});
 </script>
 
 <template>
@@ -51,426 +235,388 @@ async function arrangeStoryboard() {
     :title="t('create.story.title')"
     :lead="t('create.story.lead')"
     :back-to="backPath"
+    :next-to="canProceed ? nextPath : ''"
     :next-label="t('create.story.next')"
-    :next-to="nextPath"
+    :next-disabled="!canProceed"
   >
     <div class="story-scene">
-      <WizardWorld :image="occasionImage" tone="soft" />
-      <WizardMobileHero :image="occasionImage" :title="t('create.story.title')" />
-      <section class="manuscript" :aria-label="t('create.story.questionsLabel')">
-        <div class="story-question">
-          <button type="button" class="story-question__label" :class="{ 'is-active': activeQuestion === 0 }" :aria-expanded="activeQuestion === 0" aria-controls="meeting" @click="activeQuestion = activeQuestion === 0 ? -1 : 0">
-            <span>01</span>
-            <span>{{ t("create.story.meeting") }}</span>
-            <AppIcon name="plus" :size="18" />
-          </button>
-          <textarea v-show="activeQuestion === 0" id="meeting" :aria-label="t('create.story.meeting')">{{ t("create.story.demo.meeting") }}</textarea>
-        </div>
-        <div class="story-question">
-          <button type="button" class="story-question__label" :class="{ 'is-active': activeQuestion === 1 }" :aria-expanded="activeQuestion === 1" aria-controls="likes" @click="activeQuestion = activeQuestion === 1 ? -1 : 1">
-            <span>02</span>
-            <span>{{ t("create.story.likes") }}</span>
-            <AppIcon name="plus" :size="18" />
-          </button>
-          <textarea v-show="activeQuestion === 1" id="likes" :aria-label="t('create.story.likes')">{{ t("create.story.demo.likes") }}</textarea>
-        </div>
-        <div class="story-question">
-          <button type="button" class="story-question__label" :class="{ 'is-active': activeQuestion === 2 }" :aria-expanded="activeQuestion === 2" aria-controls="funny-story" @click="activeQuestion = activeQuestion === 2 ? -1 : 2">
-            <span>03</span>
-            <span>{{ t("create.story.funny") }}</span>
-            <small>{{ t("create.story.optional") }}</small>
-            <AppIcon name="plus" :size="18" />
-          </button>
-          <textarea v-show="activeQuestion === 2" id="funny-story" :aria-label="t('create.story.funny')" :placeholder="t('create.story.funnyPlaceholder')"></textarea>
-        </div>
-        <UiButton variant="secondary" class="invent" @click="arrangeStoryboard">
-          <AppIcon name="sparkle" />{{ t("create.story.invent") }}
-        </UiButton>
-      </section>
+      
+      <div class="story-visual">
+        <img src="/img/figma/story-book.png" :alt="t('create.story.title')" />
+      </div>
 
-      <section ref="storyboard" class="storyboard" aria-labelledby="storyboard-title">
-        <header class="storyboard__head">
-          <h2 id="storyboard-title">{{ t("create.story.storyboard") }}</h2>
-          <p>{{ t("create.story.pageCount") }}</p>
-        </header>
-        <div class="storyboard__grid">
-          <article v-for="(scene, index) in pages" :key="scene" class="story-page">
-            <div class="story-page__top">
-              <span class="story-page__number">{{ String(index + 1).padStart(2, "0") }}</span>
-              <button type="button" class="icon-button" :aria-label="t('create.story.editFrame', { number: index + 1 })">
-                <AppIcon name="pencil" :size="18" />
-              </button>
-            </div>
-            <p>{{ t(`create.story.demo.${scene}`) }}</p>
-          </article>
+      <section class="story-manuscript" :aria-label="t('create.story.wishesLabel')">
+        <div class="story-wishes">
+          <label for="story-wishes" class="story-wishes__label">{{ t("create.story.wishes") }}</label>
+          <textarea
+            id="story-wishes"
+            v-model="draft.wishes"
+            class="story-wishes__input"
+            :placeholder="t('create.story.wishesPlaceholder')"
+            :disabled="polling"
+            rows="5"
+          />
         </div>
+
+        <div class="story-actions">
+          <button
+            type="button"
+            class="story-generate"
+            :disabled="!canGenerate"
+            @click="startGeneration"
+          >
+            <AppIcon name="sparkle" :size="12" />{{ t("create.story.generate") }}
+          </button>
+          <p v-if="attempts > 0 && attempts < MAX_ATTEMPTS" class="story-attempts">
+            {{ t("create.story.attemptsLeft", { count: attemptsLeft }) }}
+          </p>
+          <p v-if="attempts >= MAX_ATTEMPTS && status !== 'story_ready'" class="story-attempts story-attempts--error">
+            {{ t("create.story.errors.maxAttempts") }}
+          </p>
+        </div>
+
+        <div v-if="polling || status === 'story_ready'" class="story-progress" aria-live="polite">
+          <div class="story-progress__steps">
+            <div
+              v-for="(step, index) in progressSteps"
+              :key="step"
+              class="story-progress__step"
+              :class="{
+                'story-progress__step--active': currentProgressIndex === index,
+                'story-progress__step--done': status === 'story_ready' || currentProgressIndex > index,
+              }"
+            >
+              <span class="story-progress__dot" />
+              <span class="story-progress__label">{{ t(`create.story.progress.${step}`) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="status === 'story_ready' && title" class="story-result">
+          <h3 class="story-result__title">{{ title }}</h3>
+          <p v-if="logline" class="story-result__logline">{{ logline }}</p>
+        </div>
+
+        <p v-if="errorText" class="story-error" aria-live="polite">{{ errorText }}</p>
+        <p v-else-if="syncError && !polling" class="story-error" aria-live="polite">{{ t("create.story.errors.network") }}</p>
       </section>
     </div>
-
-    <section class="dedication" aria-labelledby="dedication-title">
-      <div class="dedication__intro">
-        <AppIcon name="book" :size="34" />
-        <h2 id="dedication-title">{{ t("create.story.dedication") }}</h2>
-        <p>{{ t("create.story.dedicationHint") }}</p>
-      </div>
-      <div class="dedication__fields">
-        <div class="field">
-          <label for="dedication-to">{{ t("create.story.to") }}</label>
-          <input id="dedication-to" type="text" :value="t('create.story.demo.to')" />
-        </div>
-        <div class="field">
-          <label for="dedication-from">{{ t("create.story.from") }}</label>
-          <input id="dedication-from" type="text" :value="t('create.story.demo.from')" />
-        </div>
-        <div class="field">
-          <label for="gift-date">{{ t("create.story.date") }}</label>
-          <input id="gift-date" type="date" value="2026-12-31" />
-        </div>
-        <div class="field dedication__text">
-          <label for="dedication-text">{{ t("create.story.dedicationText") }}</label>
-          <textarea id="dedication-text">{{ t("create.story.demo.dedication") }}</textarea>
-        </div>
-      </div>
-    </section>
   </WizardShell>
 </template>
 
 <style scoped>
 .story-scene {
   position: relative;
-  min-height: 680px;
+  height: 755px;
   display: grid;
-  grid-template-columns: minmax(340px, 0.95fr) minmax(0, 1.05fr);
-  gap: clamp(28px, 4vw, 56px);
+  grid-template-columns: 480px minmax(0, 768px);
+  gap: 64px;
   align-items: start;
-  padding: 192px clamp(22px, 3vw, 40px) clamp(22px, 3vw, 40px);
-  overflow: hidden;
+  padding: 0;
+  overflow: visible;
   border: 0;
   background: var(--ink);
 }
-.manuscript,
-.storyboard {
+.story-visual {
+  position: relative;
+  grid-column: 1;
+  width: 416px;
+  height: 276px;
+  margin-top: 192px;
+  border: 0;
+  background: var(--ink);
+}
+.story-visual::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 400px;
+  height: 260px;
+  border: 1px solid rgb(243 234 219 / 0.2);
+}
+.story-visual :deep(img) {
   position: relative;
   z-index: 1;
+  display: block;
+  width: 400px;
+  height: 260px;
+  object-fit: fill;
 }
-.manuscript {
-  padding: 0 24px;
-  border: 1px solid rgb(243 234 219 / 0.58);
-  background: rgb(243 234 219 / 0.95);
-  color: var(--ink);
-  box-shadow: 0 26px 64px rgb(0 0 0 / 0.3);
-}
-.story-question {
-  padding: var(--s5) 0;
-  border-bottom: 1px solid rgb(28 27 46 / 0.24);
-}
-.story-question__label {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto auto;
-  align-items: baseline;
-  gap: var(--s2);
+.story-manuscript {
+  grid-column: 2;
+  height: 698px;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: var(--paper);
   color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  box-shadow: none;
 }
-.story-question__label svg {
-  transition: transform 180ms ease;
-}
-.story-question__label.is-active svg {
-  transform: rotate(45deg);
-}
-.story-question__label > span {
-  color: var(--halftone);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-}
-.story-question__label > span:nth-child(2) {
+.story-wishes {
+  position: absolute;
+  top: 40px;
+  left: 44px;
   display: block;
+  width: 680px;
+}
+.story-wishes__label {
+  display: block;
+  height: 24px;
   color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 1.25rem;
-  letter-spacing: -0.025em;
-  text-align: left;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
 }
-.story-question__label small {
-  color: var(--ink-soft);
-  font-size: 0.75rem;
-}
-.story-question textarea {
+.story-wishes__input {
   width: 100%;
-  min-height: 98px;
-  margin-top: var(--s3);
-  padding: var(--s3) 2px;
-  border: 0;
-  border-bottom: 1px solid rgb(28 27 46 / 0.55);
+  min-width: 0;
+  height: 120px;
+  min-height: 0;
+  margin-top: 24px;
+  padding: 12px 18px;
+  border: 1px solid rgb(27 31 54 / 0.2);
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font: 400 1.125rem/1.55 var(--font-display);
-  letter-spacing: -0.01em;
-  resize: vertical;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0;
+  resize: none;
   transition: border-color 160ms ease, background-color 160ms ease;
 }
-.story-question textarea:focus-visible {
+.story-wishes__input:focus-visible {
   outline: none;
   border-bottom: 2px solid var(--vermilion);
   background: rgb(255 253 248 / 0.6);
 }
-.story-question textarea::placeholder {
-  font: 400 0.9375rem/1.5 var(--font-text);
+.story-wishes__input::placeholder {
+  font: 400 14px/1.5 "PanelTale Liter", "Noto Sans SC", sans-serif;
   color: var(--ink-soft);
+  opacity: 0.8;
 }
-.invent.btn--secondary {
-  margin-top: var(--s5);
-  margin-bottom: var(--s5);
-  background: var(--ink);
-  color: var(--paper);
+.story-wishes__input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
-.storyboard {
-  min-width: 0;
-  padding: clamp(20px, 2.5vw, 32px);
-  border: 0;
-  background: rgb(20 19 36 / 0.88);
-  color: var(--paper);
-  box-shadow: 0 28px 70px rgb(0 0 0 / 0.34);
-}
-.storyboard__head {
+.story-actions {
+  position: absolute;
+  top: 232px;
+  left: 44px;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s4);
-  margin-bottom: var(--s5);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
 }
-.storyboard__head h2 {
-  font-size: clamp(1.75rem, 2.5vw, 2.5rem);
-  letter-spacing: -0.04em;
-}
-.storyboard__head p {
-  color: var(--paper-on-ink);
-  font-size: 0.75rem;
-}
-.storyboard__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.story-page {
-  min-width: 0;
-  min-height: 137px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 14px;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-  color: var(--ink);
-  will-change: transform;
-  transition: transform 160ms ease, box-shadow 160ms ease;
-}
-.story-page:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgb(0 0 0 / 0.18);
-}
-.story-page:first-child {
-  grid-column: 1 / -1;
-  min-height: 154px;
-}
-.story-page:nth-child(4n + 2),
-.story-page:nth-child(4n + 3) {
-  background: var(--paper-deep);
-}
-.story-page__top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s3);
-  margin-bottom: 12px;
-}
-.story-page__number {
-  font-family: var(--font-display);
-  font-size: 1.75rem;
-  line-height: 1;
-  letter-spacing: -0.04em;
-}
-.story-page p {
-  font-size: 0.8125rem;
-  line-height: 1.45;
-}
-.icon-button {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+.story-generate {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  border: 1px solid var(--ink);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-.icon-button:hover {
-  background: var(--field);
-}
-.dedication {
-  display: grid;
-  grid-template-columns: minmax(220px, 0.55fr) minmax(0, 1.45fr);
-  gap: clamp(36px, 5vw, 72px);
-  margin-top: clamp(64px, 8vw, 104px);
-  padding: var(--s7) 0;
-  border-top: 1px solid rgb(243 234 219 / 0.36);
-  border-bottom: 1px solid rgb(243 234 219 / 0.36);
-  color: var(--paper);
-}
-.dedication__intro > svg {
-  margin-bottom: var(--s5);
-  color: var(--paper-on-ink);
-}
-.dedication__intro h2 {
-  font-size: clamp(2rem, 3vw, 3rem);
-  letter-spacing: -0.04em;
-}
-.dedication__intro p {
-  margin-top: var(--s4);
-  color: var(--paper-on-ink);
-  font-size: 0.9375rem;
-  line-height: 1.6;
-}
-.dedication .field label {
-  color: var(--paper);
-}
-.dedication__fields {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s5);
-}
-.field {
-  display: grid;
-  gap: var(--s2);
+  gap: 10px;
+  width: 178px;
+  height: 56px;
+  min-height: 0;
   min-width: 0;
-}
-.field label {
-  color: var(--paper-on-ink);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-.field input,
-.field textarea {
-  width: 100%;
-  min-width: 0;
+  padding: 0 16px;
   border: 0;
-  border-bottom: 1px solid rgb(243 234 219 / 0.5);
   border-radius: 0;
-  background: transparent;
+  background: var(--ink);
   color: var(--paper);
-  font-family: var(--font-display);
-  font-size: 1.125rem;
-  letter-spacing: -0.01em;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
-.field input:focus-visible,
-.field textarea:focus-visible {
-  outline: none;
-  border-bottom: 2px solid var(--vermilion);
-  background: rgb(243 234 219 / 0.08);
+.story-generate:hover:not(:disabled) {
+  background: var(--ink-soft);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 rgb(28 27 46 / 0.3);
 }
-.field input {
-  height: 46px;
-  padding: 0 2px;
-  color-scheme: dark;
+.story-generate:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
-.field textarea {
-  min-height: 112px;
-  padding: var(--s3) 2px;
-  line-height: 1.5;
-  resize: vertical;
+.story-attempts {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
 }
-.dedication__text {
-  grid-column: 1 / -1;
+.story-attempts--error {
+  color: var(--vermilion);
+  font-weight: 600;
 }
-@media (max-width: 1000px) {
+.story-progress {
+  position: absolute;
+  top: 312px;
+  left: 44px;
+  width: 680px;
+  height: 156px;
+  margin: 0;
+  padding-top: 24px;
+  border-top: 1px solid rgb(27 31 54 / 0.2);
+}
+.story-progress__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.story-progress__step {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  color: var(--ink-soft);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 24px;
+  transition: color 200ms ease;
+}
+.story-progress__dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border: 0;
+  border-radius: 0;
+  transition: border-color 200ms ease, background-color 200ms ease;
+}
+.story-progress__step--active {
+  color: var(--ink);
+  font-weight: 600;
+}
+.story-progress__step--active .story-progress__dot {
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+  animation: story-pulse 1.2s ease-in-out infinite;
+}
+.story-progress__step--done {
+  color: var(--ink);
+}
+.story-progress__step--done .story-progress__dot {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.story-result {
+  position: absolute;
+  top: 492px;
+  left: 44px;
+  width: 680px;
+  height: 118px;
+  margin: 0;
+  padding: 20px 24px;
+  border: 1px solid rgb(27 31 54 / 0.2);
+  background: transparent;
+}
+.story-result__title {
+  margin: 0;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0;
+}
+.story-result__logline {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  line-height: 24px;
+}
+.story-error {
+  position: absolute;
+  top: 634px;
+  left: 44px;
+  margin: 0;
+  color: var(--vermilion);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.story-error::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  background: var(--vermilion);
+}
+@keyframes story-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+@media (max-width: 1200px) {
   .story-scene {
-    grid-template-columns: minmax(300px, 0.75fr) minmax(0, 1.25fr);
-    gap: 32px;
+    grid-template-columns: minmax(280px, 0.4fr) minmax(0, 1fr);
+    gap: 40px;
+    padding: 0 40px;
   }
-  .storyboard__grid {
-    grid-template-columns: 1fr;
+  .story-visual {
+    width: 100%;
+    max-width: 416px;
+    margin-top: 48px;
   }
-  .story-page {
-    min-height: 116px;
-  }
-  .dedication {
-    grid-template-columns: 1fr;
+  .story-wishes,
+  .story-progress,
+  .story-result,
+  .story-actions,
+  .story-error {
+    left: 32px;
+    right: 32px;
+    width: auto;
   }
 }
 @media (max-width: 760px) {
   .story-scene {
+    height: auto;
+    min-height: 0;
     grid-template-columns: 1fr;
     gap: 24px;
-    padding: 0 0 24px;
+    padding: 0 20px 24px;
   }
-  .manuscript,
-  .storyboard {
-    margin-inline: 16px;
+  .story-visual {
+    display: none;
   }
-  .story-question {
-    padding: 20px 0;
+  .story-manuscript {
+    height: auto;
   }
-  .story-question__label {
-    grid-template-columns: 24px minmax(0, 1fr) auto auto;
-  }
-  .story-question__label small {
-    grid-column: 2;
-  }
-  .invent {
-    width: 100%;
-  }
-  .storyboard {
-    padding: 18px;
-    box-shadow: 0 20px 44px rgb(0 0 0 / 0.32);
-  }
-  .storyboard__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .story-page {
-    min-height: 148px;
-    padding: 12px;
-  }
-  .story-page p {
-    font-size: 0.75rem;
-  }
-  .dedication {
-    gap: 32px;
-    margin-top: 64px;
-    padding: 40px 0;
-  }
-  .dedication__fields {
-    grid-template-columns: 1fr;
-    gap: 18px;
-  }
-  .dedication__text {
+  .story-manuscript {
     grid-column: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin-inline: 0;
+    padding: 20px;
+    box-shadow: none;
   }
-}
-@media (max-width: 370px) {
-  .storyboard__grid {
-    grid-template-columns: 1fr;
+  .story-wishes,
+  .story-actions,
+  .story-progress,
+  .story-result,
+  .story-error {
+    position: static;
+    width: 100%;
+    height: auto;
+    margin: 0;
   }
-  .story-page {
-    min-height: 120px;
+  .story-wishes__input {
+    margin-top: 12px;
   }
-}
-@media (min-width: 761px) and (max-width: 1050px) {
-  .story-scene {
-    padding-top: 32px;
+  .story-wishes__input {
+    min-height: 100px;
+    font-size: 1rem;
+  }
+  .story-generate {
+    width: 100%;
   }
 }
 </style>

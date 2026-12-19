@@ -2,10 +2,62 @@
 import { OCCASIONS } from "~/data/catalog";
 const { t } = useI18n();
 const localePath = useLocalePath();
+const root = ref<HTMLElement | null>(null);
+
+useGsapReveal(root, (gsap, rootElement) => {
+  const media = gsap.matchMedia();
+  media.add("(min-width: 1024px)", () => {
+    const head = rootElement.querySelector(".section-head");
+    const rows = [
+      rootElement.querySelectorAll(".tickets li:nth-child(-n + 4)"),
+      rootElement.querySelectorAll(".tickets li:nth-child(n + 5):nth-child(-n + 8)"),
+      rootElement.querySelectorAll(".tickets li:nth-child(n + 9)"),
+    ];
+    const leftEdge = rootElement.querySelectorAll(".tickets li:nth-child(4n + 1)");
+    const rightEdge = rootElement.querySelectorAll(".tickets li:nth-child(4n)");
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement,
+        start: "top 88%",
+        end: "center 55%",
+        scrub: 0.7,
+      },
+    });
+    timeline
+      .fromTo(head, { y: -18 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[0], { y: 44 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[1], { y: 24 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[2], { y: 10 }, { y: 0, ease: "none" }, 0)
+      .fromTo(leftEdge, { x: -18 }, { x: 0, ease: "none" }, 0)
+      .fromTo(rightEdge, { x: 18 }, { x: 0, ease: "none" }, 0);
+  });
+  media.add("(max-width: 1023px)", () => {
+    const head = rootElement.querySelector(".section-head");
+    const rows = [
+      rootElement.querySelectorAll(".tickets li:nth-child(-n + 4)"),
+      rootElement.querySelectorAll(".tickets li:nth-child(n + 5):nth-child(-n + 8)"),
+      rootElement.querySelectorAll(".tickets li:nth-child(n + 9)"),
+    ];
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement,
+        start: "top 90%",
+        end: "center 60%",
+        scrub: 0.7,
+      },
+    });
+    timeline
+      .fromTo(head, { y: -14 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[0], { y: 36 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[1], { y: 20 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[2], { y: 8 }, { y: 0, ease: "none" }, 0);
+  });
+  return () => media.revert();
+});
 </script>
 
 <template>
-  <section class="section" aria-labelledby="occasions-title">
+  <section ref="root" class="section" aria-labelledby="occasions-title">
     <div class="container">
       <div class="section-head">
         <h2 id="occasions-title" class="h1">{{ t("occasions.title") }}</h2>

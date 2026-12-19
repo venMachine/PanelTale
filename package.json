@@ -13,7 +13,6 @@
     "worker": "tsx scripts/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "visuals:hero": "tsx scripts/hero-contact-sheet.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

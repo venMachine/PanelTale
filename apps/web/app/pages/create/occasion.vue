@@ -115,7 +115,7 @@ async function showOccasion(id: string) {
     clipPath: mobile
       ? "inset(0 0 0 0)"
       : direction > 0
-        ? "polygon(4% 0, 100% 0, 100% 100%, 4% 100%, 1% 90%, 3% 78%, 0 65%, 2% 52%, 0 39%, 3% 26%, 1% 13%)"
+        ? "polygon(4% 0, 100% 0, 100% 100%, 4% 100%, 1% 90%, 3% 78%, 0 65%, 2% 52%, 0 39%, 2% 26%, 1% 13%)"
         : "polygon(0 0, 96% 0, 99% 13%, 97% 26%, 100% 39%, 98% 52%, 100% 65%, 97% 78%, 99% 90%, 96% 100%, 0 100%)",
   });
   motion.set(incomingTitle.value, { opacity: mobile ? 0 : 1, yPercent: mobile ? 0 : 110, y: mobile ? 16 : 0 });
@@ -146,7 +146,7 @@ async function showOccasion(id: string) {
 function selectOccasion(id: string) {
   selectedOccasion.value = id;
   showOccasion(id);
-  router.replace({ query: { ...route.query, o: id } });
+  router.replace(bookPath("/create/occasion", { o: id }));
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -177,90 +177,92 @@ function onKeydown(event: KeyboardEvent) {
     :next-to="nextPath"
     :next-label="t('create.occasion.next')"
   >
-    <div class="occasion-scene" :class="`occasion-scene--${displayedOccasion}`">
-      <div class="occasion-stage">
-        <div class="occasion-stage__art">
-          <div ref="currentLayer" class="occasion-stage__layer">
-            <AppPicture
-              class="occasion-stage__backdrop"
-              :name="displayedImage"
-              :widths="[320, 640]"
-              :width="640"
-              :height="954"
-              sizes="100vw"
-              alt=""
-              eager
-            />
-            <AppPicture
-              class="occasion-stage__foreground"
-              :name="displayedImage"
-              :widths="[320, 640]"
-              :width="640"
-              :height="954"
-              sizes="50vw"
-              alt=""
-              eager
-            />
-            <div class="occasion-stage__book">
+    <div class="occasion-layout">
+      <div class="occasion-photo">
+        <div class="occasion-stage" :class="`occasion-stage--${displayedOccasion}`">
+          <div class="occasion-stage__art">
+            <div ref="currentLayer" class="occasion-stage__layer">
               <AppPicture
-                class="occasion-stage__cover"
+                class="occasion-stage__backdrop"
                 :name="displayedImage"
                 :widths="[320, 640]"
                 :width="640"
-                :height="954"
-                sizes="(max-width: 760px) 170px, 360px"
+                :height="961"
+                sizes="(max-width: 760px) 100vw, 760px"
                 :alt="t('create.occasion.previewAlt', { name: displayedName })"
                 eager
               />
-            </div>
-          </div>
-          <div v-if="incomingOccasion" :key="incomingOccasion" ref="incomingLayer" class="occasion-stage__layer occasion-stage__layer--incoming" aria-hidden="true">
-            <AppPicture
-              class="occasion-stage__backdrop"
-              :name="incomingImage"
-              :widths="[320, 640]"
-              :width="640"
-              :height="954"
-              sizes="100vw"
-              alt=""
-              eager
-            />
-            <AppPicture
-              class="occasion-stage__foreground"
-              :name="incomingImage"
-              :widths="[320, 640]"
-              :width="640"
-              :height="954"
-              sizes="50vw"
-              alt=""
-              eager
-            />
-            <div class="occasion-stage__book">
               <AppPicture
-                class="occasion-stage__cover"
-                :name="incomingImage"
+                class="occasion-stage__foreground"
+                :name="displayedImage"
                 :widths="[320, 640]"
                 :width="640"
-                :height="954"
-                sizes="(max-width: 760px) 170px, 360px"
+                :height="961"
+                sizes="50vw"
                 alt=""
                 eager
               />
+              <div class="occasion-stage__book">
+                <AppPicture
+                  class="occasion-stage__cover"
+                  :name="displayedImage"
+                  :widths="[320, 640]"
+                  :width="640"
+                  :height="961"
+                  sizes="(max-width: 760px) 170px, 360px"
+                  alt=""
+                  eager
+                />
+              </div>
+            </div>
+            <div v-if="incomingOccasion" :key="incomingOccasion" ref="incomingLayer" class="occasion-stage__layer occasion-stage__layer--incoming" aria-hidden="true">
+              <AppPicture
+                class="occasion-stage__backdrop"
+                :name="incomingImage"
+                :widths="[320, 640]"
+                :width="640"
+                :height="961"
+                sizes="(max-width: 760px) 100vw, 760px"
+                alt=""
+                eager
+              />
+              <AppPicture
+                class="occasion-stage__foreground"
+                :name="incomingImage"
+                :widths="[320, 640]"
+                :width="640"
+                :height="961"
+                sizes="50vw"
+                alt=""
+                eager
+              />
+              <div class="occasion-stage__book">
+                <AppPicture
+                  class="occasion-stage__cover"
+                  :name="incomingImage"
+                  :widths="[320, 640]"
+                  :width="640"
+                  :height="961"
+                  sizes="(max-width: 760px) 170px, 360px"
+                  alt=""
+                  eager
+                />
+              </div>
             </div>
           </div>
+          <div class="occasion-stage__shade" aria-hidden="true"></div>
+          <p ref="currentChapter" class="occasion-stage__chapter">{{ t("create.occasion.chapter", { number: String(displayedIndex + 1).padStart(2, "0") }) }}</p>
+          <p v-if="incomingOccasion" ref="incomingChapter" class="occasion-stage__chapter occasion-stage__chapter--incoming" aria-hidden="true">{{ t("create.occasion.chapter", { number: String(incomingIndex + 1).padStart(2, "0") }) }}</p>
+          <div class="occasion-stage__title-mask" aria-hidden="true">
+            <h2 ref="currentTitle">{{ displayedName }}</h2>
+          </div>
+          <div v-if="incomingOccasion" class="occasion-stage__title-mask" aria-hidden="true">
+            <h2 ref="incomingTitle">{{ incomingName }}</h2>
+          </div>
+          <p ref="currentHint" class="occasion-stage__tagline" aria-hidden="true">{{ displayedHint }}</p>
+          <p v-if="incomingOccasion" ref="incomingHint" class="occasion-stage__tagline occasion-stage__tagline--incoming" aria-hidden="true">{{ incomingHintText }}</p>
+          <h2 class="visually-hidden">{{ selectedName }}</h2>
         </div>
-        <div class="occasion-stage__shade" aria-hidden="true"></div>
-        <p ref="currentChapter" class="occasion-stage__chapter">{{ t("create.occasion.chapter", { number: String(displayedIndex + 1).padStart(2, "0") }) }}</p>
-        <p v-if="incomingOccasion" ref="incomingChapter" class="occasion-stage__chapter occasion-stage__chapter--incoming" aria-hidden="true">{{ t("create.occasion.chapter", { number: String(incomingIndex + 1).padStart(2, "0") }) }}</p>
-        <div class="occasion-stage__title-mask" aria-hidden="true">
-          <h2 ref="currentTitle">{{ displayedName }}</h2>
-        </div>
-        <div v-if="incomingOccasion" class="occasion-stage__title-mask" aria-hidden="true">
-          <h2 ref="incomingTitle">{{ incomingName }}</h2>
-        </div>
-        <p ref="currentHint" class="occasion-stage__tagline" aria-hidden="true">{{ displayedHint }}</p>
-        <p v-if="incomingOccasion" ref="incomingHint" class="occasion-stage__tagline occasion-stage__tagline--incoming" aria-hidden="true">{{ incomingHintText }}</p>
-        <h2 class="visually-hidden">{{ selectedName }}</h2>
       </div>
 
       <div class="occasion-selector">
@@ -285,27 +287,38 @@ function onKeydown(event: KeyboardEvent) {
           </button>
         </div>
         <p class="occasion-selector__note" aria-live="polite">
-          <AppIcon name="check" :size="20" />
+          <AppIcon name="check" :size="13" />
           <span>{{ t("create.occasion.selected", { name: selectedName }) }}</span>
         </p>
-        <p class="occasion-selector__hint">{{ t("create.occasion.note") }}</p>
       </div>
     </div>
   </WizardShell>
 </template>
 
 <style scoped>
-.occasion-scene {
+/* ── Two-column layout ── */
+.occasion-layout {
+  display: flex;
+  height: 755px;
+  gap: 48px;
+  align-items: flex-start;
+}
+
+/* ── Left column: photo ── */
+.occasion-photo {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 760px;
+  padding-top: 136px;
+}
+.occasion-stage {
   position: relative;
-  height: calc(100vh - 160px);
-  min-height: 700px;
-  max-height: 920px;
+  width: 100%;
+  aspect-ratio: 760 / 620;
   overflow: hidden;
-  border: 0;
   background: var(--ink);
   color: var(--paper);
 }
-.occasion-stage,
 .occasion-stage__art,
 .occasion-stage__layer {
   position: absolute;
@@ -325,15 +338,14 @@ function onKeydown(event: KeyboardEvent) {
 .occasion-stage__backdrop :deep(img) {
   object-fit: cover;
   object-position: 50% 42%;
-  filter: blur(7px) brightness(0.6) saturate(0.95);
-  transform: scale(1.45);
 }
 .occasion-stage__book {
+  display: none;
   position: absolute;
   top: 47%;
   left: 43%;
   z-index: 2;
-  width: clamp(340px, 33vw, 500px);
+  width: clamp(200px, 42%, 360px);
   aspect-ratio: 2 / 3;
   border: 0;
   clip-path: polygon(1.5% 0, 98% 0.7%, 100% 96%, 97% 98%, 94% 100%, 3% 99%, 0 96%, 0.8% 72%, 0 48%, 1% 24%);
@@ -357,6 +369,7 @@ function onKeydown(event: KeyboardEvent) {
   pointer-events: none;
 }
 .occasion-stage__foreground {
+  display: none;
   position: absolute;
   bottom: -14%;
   left: -8%;
@@ -385,14 +398,11 @@ function onKeydown(event: KeyboardEvent) {
   position: absolute;
   inset: 0;
   z-index: 3;
-  background:
-    radial-gradient(circle at 43% 38%, rgb(255 227 176 / 0.16), transparent 36%),
-    linear-gradient(270deg, rgb(15 14 29 / 0.6) 0%, transparent 36%),
-    linear-gradient(90deg, rgb(15 14 29 / 0.74) 0%, transparent 42%, rgb(15 14 29 / 0.32) 100%),
-    linear-gradient(0deg, rgb(15 14 29 / 0.66), transparent 40%);
+  background: linear-gradient(180deg, rgb(20 26 48 / 0) 45%, rgb(20 26 48 / 0.902) 100%);
   pointer-events: none;
 }
 .occasion-stage__chapter {
+  display: none;
   position: absolute;
   top: 24px;
   right: 36px;
@@ -400,6 +410,7 @@ function onKeydown(event: KeyboardEvent) {
   padding: 7px 11px;
   border: 1px solid rgb(243 234 219 / 0.4);
   color: var(--paper);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -408,249 +419,257 @@ function onKeydown(event: KeyboardEvent) {
 }
 .occasion-stage__title-mask {
   position: absolute;
-  bottom: 108px;
-  left: 36px;
+  top: 330px;
+  bottom: auto;
+  left: 32px;
   z-index: 4;
   max-width: 72%;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
 }
 .occasion-stage__title-mask h2 {
   max-width: 14ch;
   color: var(--paper);
-  font-size: clamp(4.2rem, 7vw, 7rem);
-  line-height: 0.98;
-  letter-spacing: -0.06em;
-  text-shadow: 0 4px 32px rgb(0 0 0 / 0.35);
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 48px;
+  line-height: 24px;
+  letter-spacing: 0;
+  font-weight: 400;
+  text-shadow: none;
 }
 .occasion-stage__tagline {
   position: absolute;
-  bottom: 48px;
-  left: 42px;
+  top: 362px;
+  bottom: auto;
+  left: 32px;
   z-index: 4;
-  max-width: 37ch;
-  color: var(--paper);
-  font-size: 0.9375rem;
-  line-height: 1.55;
+  max-width: none;
+  color: rgb(243 234 219 / 0.6);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  line-height: 24px;
 }
 .occasion-stage__tagline--incoming {
   z-index: 5;
 }
+
+/* ── Right column: options ── */
 .occasion-selector {
-  position: absolute;
-  top: 50%;
-  right: 34px;
-  z-index: 5;
-  width: 300px;
-  margin-top: 26px;
-  transform: translateY(-50%);
+  flex: 0 0 504px;
+  width: 504px;
 }
 .occasion-options {
   padding: 0;
   background: transparent;
-  border: 0;
-  border-top: 1px solid rgb(243 234 219 / 0.28);
+  border: none;
 }
 .occasion-option {
   width: 100%;
-  min-height: 56px;
+  height: 54px;
+  min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 12px;
+  grid-template-columns: minmax(0, 1fr) 10px;
   align-items: center;
   gap: var(--s4);
-  padding: 9px 4px;
+  padding: 15px 8px 15px 0;
   overflow: visible;
   border: 0;
-  border-bottom: 1px solid rgb(243 234 219 / 0.18);
+  border-bottom: 1px solid rgb(243 234 219 / 0.2);
   border-radius: 0;
   background: transparent;
   color: var(--paper);
-  font: inherit;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 12px;
+  line-height: 24px;
   text-align: left;
   cursor: pointer;
   transition: background-color 180ms ease, color 180ms ease, padding 180ms ease;
 }
+.occasion-option:first-child {
+  border-top: 1px solid rgb(243 234 219 / 0.2);
+}
 .occasion-option:last-child {
-  border-bottom: 0;
+  border-bottom: 1px solid rgb(243 234 219 / 0.2);
 }
 .occasion-option:hover {
-  padding-left: 12px;
-  background: rgb(243 234 219 / 0.08);
+  padding-left: 8px;
+  background: rgb(243 234 219 / 0.06);
 }
 .occasion-option--selected,
 .occasion-option--selected:hover {
-  padding-left: 12px;
+  padding-left: 16px;
   background: var(--paper);
   color: var(--ink);
 }
 .occasion-option__copy {
   min-width: 0;
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .occasion-option__number {
-  color: var(--paper-on-ink);
-  font-size: 0.6875rem;
+  flex: 0 0 auto;
+  color: rgb(243 234 219 / 0.6);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 .occasion-option--selected .occasion-option__number {
   color: var(--ink-soft);
 }
 .occasion-option__name {
-  font-family: var(--font-display);
-  font-size: 1.125rem;
-  line-height: 1.3;
-  letter-spacing: -0.03em;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 1.375rem;
+  line-height: 24px;
+  letter-spacing: 0;
+  font-weight: 400;
 }
 .occasion-option__marker {
-  width: 9px;
-  height: 9px;
-  border: 1px solid currentColor;
-  transform: rotate(45deg);
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 1px;
+  background: rgb(243 234 219 / 0.2);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 .occasion-option--selected .occasion-option__marker {
-  border-color: var(--vermilion);
   background: var(--vermilion);
 }
 .occasion-selector__note {
   display: flex;
   align-items: flex-start;
-  gap: var(--s2);
-  margin-top: var(--s4);
+  gap: 8px;
+  margin-top: 28px;
   color: var(--paper);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
 }
 .occasion-selector__note svg {
-  flex: 0 0 20px;
-  margin-top: 1px;
+  flex: 0 0 13px;
+  margin-top: 5px;
+  color: var(--vermilion);
 }
-.occasion-selector__hint {
-  margin-top: var(--s2);
-  color: var(--paper-on-ink);
-  font-size: 0.8125rem;
-  line-height: 1.55;
-}
+
+/* ── Responsive: tablet ── */
 @media (max-width: 1100px) {
-  .occasion-stage__book {
-    left: 43%;
-    width: 320px;
-  }
-  .occasion-stage__title-mask h2 {
-    font-size: clamp(3.4rem, 6.4vw, 5.5rem);
+  .occasion-layout {
+    gap: 32px;
   }
   .occasion-selector {
-    right: 24px;
-    width: 270px;
+    flex: 0 0 340px;
+    width: 340px;
   }
-  .occasion-option {
-    min-height: 56px;
+  .occasion-stage__title-mask h2 {
+    font-size: clamp(2.4rem, 4.5vw, 3.5rem);
   }
 }
+
+/* ── Responsive: mobile ── */
 @media (max-width: 760px) {
-  .occasion-scene {
+  .occasion-layout {
     height: auto;
-    min-height: 0;
-    max-height: none;
-    display: flex;
     flex-direction: column;
+    gap: 0;
+  }
+  .occasion-photo {
+    flex: none;
+    width: 100%;
+    max-width: none;
+    padding-top: 0;
   }
   .occasion-stage {
-    position: relative;
-    height: min(118vw, 470px);
-    overflow: hidden;
+    aspect-ratio: auto;
+    height: 260px;
   }
   .occasion-stage__backdrop :deep(img) {
-    filter: blur(6px) brightness(0.54) saturate(0.88);
-    transform: scale(1.1);
-  }
-  .occasion-stage__foreground {
-    display: none;
-  }
-  .occasion-stage__book {
-    top: 56%;
-    left: 50%;
-    width: 200px;
-    transform: translate(-50%, -50%) perspective(900px) rotateY(-7deg) rotateZ(-1deg);
+    filter: none;
+    transform: none;
   }
   .occasion-stage__shade {
-    background: linear-gradient(180deg, rgb(15 14 29 / 0.68), transparent 48%, rgb(15 14 29 / 0.66));
-  }
-  .occasion-stage__chapter {
-    top: 18px;
-    right: auto;
-    left: 18px;
+    background: linear-gradient(180deg, rgb(20 26 48 / 0) 45%, rgb(20 26 48 / 0.902) 100%);
   }
   .occasion-stage__title-mask {
-    top: 64px;
-    right: 18px;
+    top: 168px;
+    right: auto;
     bottom: auto;
-    left: 18px;
+    left: 20px;
     max-width: none;
   }
   .occasion-stage__title-mask h2 {
-    max-width: 12ch;
-    font-size: clamp(2.9rem, 12.5vw, 3.8rem);
+    max-width: none;
+    font-size: 30px;
+    line-height: 24px;
   }
   .occasion-stage__tagline {
-    top: auto;
-    right: 18px;
-    bottom: 20px;
-    left: 18px;
-    max-width: 24ch;
-    font-size: 0.8125rem;
+    top: 198px;
+    right: auto;
+    bottom: auto;
+    left: 20px;
+    max-width: none;
+    font-size: 12px;
+    line-height: 24px;
   }
   .occasion-selector {
-    position: relative;
-    inset: auto;
-    width: auto;
-    transform: none;
-    padding: 14px 12px 16px;
+    flex: none;
+    width: 100%;
+    padding: 24px 0 0;
   }
   .occasion-options {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    padding: 0 8px;
+    padding: 0;
   }
   .occasion-option,
   .occasion-option:hover {
-    min-height: 56px;
+    height: 48px;
+    min-height: 48px;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 12px 4px;
     border-bottom: 1px solid rgb(243 234 219 / 0.18);
   }
   .occasion-option:nth-child(odd) {
-    border-right: 1px solid rgb(243 234 219 / 0.18);
-  }
-  .occasion-option:nth-child(n + 8) {
-    border-bottom: 0;
-  }
-  .occasion-option:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
     border-right: 0;
   }
+  .occasion-option:nth-child(n + 8) {
+    border-bottom: 1px solid rgb(243 234 219 / 0.2);
+  }
+  .occasion-option:last-child:nth-child(odd) {
+    grid-column: auto;
+    border-right: 0;
+  }
+  .occasion-option--selected,
+  .occasion-option--selected:hover {
+    padding-left: 12px;
+  }
   .occasion-option__copy {
-    gap: 2px;
+    gap: 8px;
+  }
+  .occasion-option__number {
+    display: none;
   }
   .occasion-option__name {
-    font-family: var(--font-text);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    letter-spacing: 0;
+    font-size: 1.125rem;
+    font-weight: 400;
+  }
+  .occasion-option__marker {
+    width: 8px;
+    height: 8px;
   }
   .occasion-selector__note {
-    margin-top: 12px;
-    padding-inline: 6px;
-    font-size: 0.875rem;
+    margin-top: 20px;
+    padding-inline: 0;
+    font-size: 14px;
   }
-  .occasion-selector__hint {
-    display: none;
+  .occasion-layout {
+    padding-bottom: 4px;
   }
 }
 @media (max-width: 380px) {
   .occasion-option__name {
-    font-size: 0.75rem;
+    font-size: 1.125rem;
   }
 }
 </style>

@@ -1,21 +1,85 @@
 <script setup lang="ts">
 import WizardShell from "~/components/wizard/WizardShell.vue";
 import { STYLES } from "~/data/catalog";
+import { MAX_HEROES, PHOTOS_PER_HERO, useBookDraft } from "~/composables/useBookDraft";
 
 const { t } = useI18n();
 const { bookPath, occasionId, styleId } = useBookQuery();
-const activeHero = ref(0);
-const heroes = [
-  { id: "masha", nameKey: "masha", relationKey: "wife", photos: [true, true, false] },
-  { id: "sasha", nameKey: "sasha", relationKey: "me", photos: [false, false, false] },
-];
+const { draft, syncError, addHero, removeHero, heroesValid, addPhoto, replacePhoto, removePhoto, photoUrl, refreshPhoto } = useBookDraft();
+const activeHeroId = ref(draft.heroes[0]!.id);
+const fileInputs = ref<HTMLInputElement[]>([]);
+const replaceTarget = ref<string | null>(null);
+const errorKey = ref("");
 const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]);
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
-const currentHero = computed(() => heroes[activeHero.value]);
+const currentHero = computed(() => draft.heroes.find((hero) => hero.id === activeHeroId.value) ?? draft.heroes[0]!);
+const currentHeroIndex = computed(() => draft.heroes.findIndex((hero) => hero.id === currentHero.value.id) + 1);
+const remainingHeroes = computed(() => MAX_HEROES - draft.heroes.length);
 const backPath = computed(() => bookPath("/create/style"));
 const nextPath = computed(() => bookPath("/create/story"));
 
 useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
+
+function onAddHero() {
+  const hero = addHero();
+  if (hero) {
+    activeHeroId.value = hero.id;
+    errorKey.value = "";
+  }
+}
+
+function onRemoveHero() {
+  if (removeHero(currentHero.value.id)) {
+    activeHeroId.value = draft.heroes[0]!.id;
+    errorKey.value = "";
+  } else {
+    errorKey.value = "lastHero";
+  }
+}
+
+function pickPhoto(slotIndex: number) {
+  replaceTarget.value = null;
+  fileInputs.value[slotIndex]?.click();
+}
+
+function onReplacePhoto(photoId: string, slotIndex: number) {
+  replaceTarget.value = photoId;
+  fileInputs.value[slotIndex]?.click();
+}
+
+async function onFileChange(event: Event, slotIndex: number) {
+  void slotIndex;
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  errorKey.value = "";
+  if (replaceTarget.value) {
+    const result = await replacePhoto(currentHero.value.id, replaceTarget.value, file);
+    if (result === "type" || result === "size" || result === "network") errorKey.value = result;
+    replaceTarget.value = null;
+    return;
+  }
+  const result = await addPhoto(currentHero.value.id, file);
+  if (result === "type" || result === "size" || result === "limit" || result === "network") errorKey.value = result;
+}
+
+function guardNext(event: MouseEvent) {
+  const target = (event.target as HTMLElement).closest(".wizard-nav__next, .wizard-edge--next, .steps__arrow--next:not(.steps__arrow--hidden)");
+  if (!target) return;
+  if (!draft.consent) {
+    errorKey.value = "consent";
+  } else if (!heroesValid.value) {
+    errorKey.value = "heroes";
+  } else {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+onMounted(() => document.addEventListener("click", guardNext, true));
+onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
 </script>
 
 <template>
@@ -28,85 +92,95 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
     :next-to="nextPath"
   >
     <div class="heroes-scene">
-      <WizardWorld :image="occasionImage" tone="soft" />
-      <WizardMobileHero :image="occasionImage" :title="t('create.heroes.title')" />
       <aside class="hero-cast" :aria-label="t('create.heroes.castLabel')">
         <p class="hero-cast__label">{{ t("create.heroes.castLabel") }}</p>
         <div class="hero-cast__list">
           <button
-            v-for="(hero, index) in heroes"
+            v-for="(hero, index) in draft.heroes"
             :key="hero.id"
             type="button"
             class="cast-person"
-            :class="{ 'cast-person--active': activeHero === index }"
-            :aria-pressed="activeHero === index"
-            @click="activeHero = index"
+            :class="{ 'cast-person--active': hero.id === currentHero.id }"
+            :aria-pressed="hero.id === currentHero.id"
+            @click="activeHeroId = hero.id"
           >
             <span class="cast-person__number">{{ String(index + 1).padStart(2, "0") }}</span>
             <span class="cast-person__copy">
-              <strong>{{ t(`create.heroes.demo.${hero.nameKey}`) }}</strong>
-              <small>{{ t(`create.heroes.demo.${hero.relationKey}`) }}</small>
+              <strong>{{ hero.name || t("create.heroes.unnamed", { number: index + 1 }) }}</strong>
             </span>
             <span class="cast-person__marker" aria-hidden="true"></span>
           </button>
         </div>
-        <UiButton variant="secondary" class="add-hero"><AppIcon name="plus" />{{ t("create.heroes.add") }}</UiButton>
+        <UiButton v-if="remainingHeroes > 0" variant="secondary" class="add-hero" @click="onAddHero"><AppIcon name="plus" />{{ t("create.heroes.addMore", { count: remainingHeroes }) }}</UiButton>
       </aside>
 
       <Transition name="hero-sheet" mode="out-in">
-        <section :key="currentHero.id" class="hero-sheet" :aria-label="t('create.heroes.heroLabel', { number: activeHero + 1 })">
+        <section :key="currentHero.id" class="hero-sheet" :aria-label="t('create.heroes.heroLabel', { number: currentHeroIndex })">
           <header class="hero-sheet__head">
-            <p>{{ t("create.heroes.heroLabel", { number: activeHero + 1 }) }}</p>
+            <p>{{ t("create.heroes.heroLabel", { number: currentHeroIndex }) }}</p>
             <span>{{ t("create.heroes.photoCount") }}</span>
           </header>
 
           <div class="hero-sheet__fields">
             <div class="field">
               <label :for="`${currentHero.id}-name`">{{ t("create.heroes.name") }}</label>
-              <input :id="`${currentHero.id}-name`" :value="t(`create.heroes.demo.${currentHero.nameKey}`)" type="text" />
-            </div>
-            <div class="field">
-              <label :for="`${currentHero.id}-relation`">{{ t("create.heroes.relation") }}</label>
-              <input :id="`${currentHero.id}-relation`" :value="t(`create.heroes.demo.${currentHero.relationKey}`)" type="text" />
+              <input :id="`${currentHero.id}-name`" v-model="currentHero.name" type="text" />
             </div>
           </div>
 
-          <div class="photo-sheet" :aria-label="t('create.heroes.photosFor', { name: t(`create.heroes.demo.${currentHero.nameKey}`) })">
-            <button
-              v-for="(filled, photoIndex) in currentHero.photos"
-              :key="photoIndex"
-              type="button"
-              class="photo-slot"
-              :class="{ 'photo-slot--filled': filled }"
-              :aria-label="filled ? t('create.heroes.photoAdded', { number: photoIndex + 1 }) : t('create.heroes.addPhotoNumber', { number: photoIndex + 1 })"
-            >
-              <span class="photo-slot__number">{{ String(photoIndex + 1).padStart(2, "0") }}</span>
-              <span class="photo-slot__action">
-                <AppIcon :name="filled ? 'check' : 'upload'" :size="28" />
-                <span>{{ filled ? t("create.heroes.photoReady") : t("create.heroes.addPhoto") }}</span>
-              </span>
-            </button>
+          <div class="photo-sheet" :aria-label="t('create.heroes.photosFor', { name: currentHero.name || t('create.heroes.unnamed', { number: currentHeroIndex }) })">
+            <span v-for="slot in PHOTOS_PER_HERO" :key="slot" class="photo-slot__wrap">
+              <button
+                type="button"
+                class="photo-slot"
+                :class="{ 'photo-slot--filled': currentHero.photos[slot - 1] }"
+                :aria-label="currentHero.photos[slot - 1] ? t('create.heroes.photoAdded', { number: slot }) : t('create.heroes.addPhotoNumber', { number: slot })"
+                @click="currentHero.photos[slot - 1] ? onReplacePhoto(currentHero.photos[slot - 1]!.id, slot - 1) : pickPhoto(slot - 1)"
+              >
+                <img v-if="currentHero.photos[slot - 1]" class="photo-slot__preview" :src="photoUrl(currentHero.photos[slot - 1]!.id)" :alt="currentHero.photos[slot - 1]!.name" referrerpolicy="no-referrer" @error="refreshPhoto(currentHero.photos[slot - 1]!.id)" />
+                <template v-else>
+                  <span class="photo-slot__number">{{ String(slot).padStart(2, "0") }}</span>
+                  <span class="photo-slot__action">
+                    <AppIcon name="upload" :size="28" />
+                    <span>{{ t("create.heroes.addPhoto") }}</span>
+                  </span>
+                </template>
+              </button>
+              <button
+                v-if="currentHero.photos[slot - 1]"
+                type="button"
+                class="photo-slot__remove"
+                :aria-label="t('create.heroes.removePhoto', { number: slot })"
+                @click.stop="removePhoto(currentHero.id, currentHero.photos[slot - 1]!.id)"
+              >×</button>
+            </span>
           </div>
+          <input
+            v-for="slot in PHOTOS_PER_HERO"
+            :key="`file-${slot}`"
+            ref="fileInputs"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            class="visually-hidden"
+            :aria-hidden="true"
+            tabindex="-1"
+            @change="onFileChange($event, slot - 1)"
+          />
 
           <div class="field appearance-field">
             <label :for="`${currentHero.id}-appearance`">{{ t("create.heroes.appearance") }}</label>
-            <textarea :id="`${currentHero.id}-appearance`" :placeholder="t('create.heroes.appearancePlaceholder')"></textarea>
+            <textarea :id="`${currentHero.id}-appearance`" v-model="currentHero.appearance" :placeholder="t('create.heroes.appearancePlaceholder')"></textarea>
           </div>
 
-          <button type="button" class="text-button">{{ t("create.heroes.remove") }}</button>
+          <button type="button" class="text-button" @click="onRemoveHero">{{ t("create.heroes.remove") }}</button>
+          <p v-if="errorKey" class="heroes-error" aria-live="polite">{{ t(`create.heroes.errors.${errorKey}`) }}</p>
+          <p v-else-if="syncError" class="heroes-error" aria-live="polite">{{ t("create.heroes.errors.network") }}</p>
         </section>
       </Transition>
 
       <aside class="hero-bookmark">
         <div class="hero-bookmark__cover">
-          <AppPicture
-            :name="selectedStyle.wizardImage"
-            :widths="[320, 640]"
-            :width="640"
-            :height="960"
-            sizes="(max-width: 760px) 96px, 250px"
-            :alt="t('styles.imageAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
-          />
+          <img src="/img/figma/heroes-book.png" :alt="t('styles.imageAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })" />
         </div>
         <div class="hero-bookmark__copy">
           <p class="hero-bookmark__label">{{ t("create.heroes.selectedStyle") }}</p>
@@ -118,7 +192,7 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
 
     <div class="consent">
       <span class="consent__checkbox">
-        <input id="photo-consent" type="checkbox" checked />
+        <input id="photo-consent" type="checkbox" v-model="draft.consent" />
         <AppIcon name="check" :size="18" />
       </span>
       <p>
@@ -132,13 +206,13 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
 <style scoped>
 .heroes-scene {
   position: relative;
-  min-height: 740px;
+  height: 873px;
   display: grid;
-  grid-template-columns: minmax(280px, 0.85fr) minmax(460px, 1.15fr);
-  gap: 0;
+  grid-template-columns: 460px minmax(0, 804px);
+  gap: 48px;
   align-items: start;
-  padding: 192px clamp(28px, 4vw, 52px) clamp(28px, 4vw, 52px);
-  overflow: hidden;
+  padding: 0;
+  overflow: visible;
   border: 0;
   background: var(--ink);
 }
@@ -149,36 +223,46 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
   z-index: 1;
 }
 .hero-cast {
-  position: relative;
+  position: absolute;
+  top: 522px;
+  left: 0;
   z-index: 2;
-  grid-column: 1;
-  grid-row: 2;
-  width: min(30vw, 360px);
-  margin-top: var(--s5);
+  grid-column: auto;
+  grid-row: auto;
+  width: 460px;
+  margin-top: 0;
 }
 .hero-sheet {
   grid-column: 2;
-  max-width: 650px;
-  margin-left: -80px;
+  height: 670px;
+  max-width: 804px;
+  width: 100%;
+  margin-left: 0;
   justify-self: start;
 }
 .hero-bookmark {
+  position: absolute;
+  top: 168px;
+  left: 0;
   grid-column: 1;
   grid-row: 1;
-  width: min(30vw, 360px);
-  margin-top: 8px;
+  width: 214px;
+  margin-top: 0;
 }
 .hero-cast__label {
-  margin-bottom: var(--s4);
+  height: 24px;
+  margin: 0 0 12px;
   color: var(--paper-on-ink);
-  font-size: 0.875rem;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 12px;
+  line-height: 24px;
 }
 .hero-cast__list {
   border-top: 1px solid rgb(243 234 219 / 0.28);
 }
 .cast-person {
   width: 100%;
-  min-height: 64px;
+  min-height: 52px;
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) 12px;
   align-items: center;
@@ -218,8 +302,8 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
   gap: 2px;
 }
 .cast-person__copy strong {
-  font-family: var(--font-display);
-  font-size: 1.25rem;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 20px;
   font-weight: 400;
   letter-spacing: -0.03em;
 }
@@ -241,13 +325,20 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
 }
 .add-hero.btn--secondary {
   width: 100%;
-  margin-top: var(--s5);
+  min-height: 56px;
+  margin-top: 12px;
   padding-inline: 12px;
-  border-color: rgb(243 234 219 / 0.38);
+  border: 1px solid rgb(243 234 219 / 0.2);
   background: transparent;
   color: var(--paper);
-  font-size: 0.875rem;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
   box-shadow: none;
+}
+.add-hero.btn--secondary svg {
+  width: 12px;
+  height: 12px;
 }
 .add-hero.btn--secondary:hover {
   border-color: var(--paper);
@@ -256,52 +347,73 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
 }
 .hero-sheet {
   min-width: 0;
-  padding: clamp(22px, 3vw, 36px);
+  padding: 0;
   border: 0;
-  clip-path: polygon(0 0.5%, 99.5% 0, 100% 98.5%, 98% 100%, 0.6% 99.5%, 0 2%);
-  background: rgb(243 234 219 / 0.96);
+  background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 28px 70px rgb(0 0 0 / 0.34);
+  box-shadow: none;
+}
+.hero-sheet__head p {
+  margin: 0;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 30px;
+  line-height: 24px;
+}
+.hero-sheet__head span {
+  position: absolute;
+  top: 19px;
+  right: 0;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 12px;
+  line-height: 24px;
 }
 .hero-sheet__head {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--s4);
-  margin-bottom: var(--s5);
-  padding-bottom: var(--s3);
-  border-bottom: 1px solid rgb(28 27 46 / 0.18);
-  color: var(--ink-soft);
-  font-size: 0.8125rem;
+  position: absolute;
+  top: 40px;
+  right: 44px;
+  left: 44px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
 }
 .hero-sheet__fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s4);
-  margin-bottom: var(--s5);
+  position: absolute;
+  top: 84px;
+  right: 44px;
+  left: 44px;
+  display: block;
+  margin: 0;
 }
 .field {
-  display: grid;
-  gap: var(--s2);
+  display: block;
   min-width: 0;
 }
 .field label {
-  color: var(--ink-soft);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  display: block;
+  height: 24px;
+  color: var(--ink);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
 }
 .field input,
 .field textarea {
   width: 100%;
   min-width: 0;
-  border: 0;
-  border-bottom: 1px solid rgb(28 27 46 / 0.55);
+  margin-top: 20px;
+  border: 1px solid rgb(27 31 54 / 0.2);
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 1.125rem;
-  letter-spacing: -0.01em;
+  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-size: 20px;
+  line-height: 24px;
+  letter-spacing: 0;
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 .field input:focus-visible,
@@ -311,36 +423,86 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
   background: rgb(255 253 248 / 0.6);
 }
 .field input {
-  height: 46px;
-  padding: 0 2px;
+  height: 52px;
+  padding: 12px 18px;
 }
 .field textarea {
-  min-height: 104px;
-  padding: var(--s3) 2px;
-  line-height: 1.5;
-  resize: vertical;
+  display: block;
+  height: 96px;
+  min-height: 0;
+  padding: 12px 18px;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  line-height: 24px;
+  resize: none;
 }
 .field textarea::placeholder {
   color: var(--ink-soft);
-  font-family: var(--font-text);
-  font-size: 0.9375rem;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
   opacity: 0.8;
 }
 .photo-sheet {
+  position: absolute;
+  top: 200px;
+  left: 44px;
+  width: 716px;
+  max-width: none;
   display: grid;
-  grid-template-columns: 1.25fr 1fr 1fr;
-  gap: var(--s3);
-  margin-bottom: var(--s5);
+  grid-template-columns: repeat(3, 228px);
+  gap: 16px;
+  margin: 0;
+}
+.photo-slot__wrap {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.photo-slot__wrap .photo-slot {
+  width: 100%;
+}
+.photo-slot__preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-slot__remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 0.9375rem/1 var(--font-text);
+  cursor: pointer;
+}
+.heroes-error {
+  margin-top: var(--s4);
+  color: var(--vermilion);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.5;
 }
 .photo-slot {
   position: relative;
   min-width: 0;
-  height: 174px;
+  width: 228px;
+  height: 170px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--s4);
-  border: 1px solid rgb(28 27 46 / 0.45);
+  padding: 16px;
+  border: 1px solid rgb(27 31 54 / 0.2);
   border-radius: 0;
   background: transparent;
   color: var(--ink);
@@ -359,52 +521,99 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
 }
 .photo-slot__number {
   position: absolute;
-  top: 10px;
-  left: 12px;
+  top: 12px;
+  left: 14px;
   color: var(--ink-soft);
-  font-size: 0.75rem;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 11px;
+  line-height: 24px;
 }
 .photo-slot__action {
   display: grid;
   justify-items: center;
-  gap: var(--s3);
-  font-size: 0.8125rem;
-  line-height: 1.3;
+  gap: 10px;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  line-height: 24px;
   text-align: center;
+}
+.photo-slot__action svg {
+  width: 18px;
+  height: 18px;
 }
 .photo-slot--filled .photo-slot__action {
   color: var(--ink);
   font-weight: 600;
 }
 .appearance-field {
-  margin-top: var(--s5);
+  position: absolute;
+  top: 398px;
+  right: 44px;
+  left: 44px;
+  margin: 0;
 }
 .text-button {
+  position: absolute;
+  top: 562px;
+  left: 44px;
   display: inline-block;
-  margin-top: var(--s4);
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 600 0.9375rem/1.55 var(--font-text);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 24px;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+}
+.heroes-error {
+  position: absolute;
+  top: 606px;
+  left: 44px;
+  margin: 0;
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.heroes-error::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  background: var(--vermilion);
 }
 .hero-bookmark {
   min-width: 0;
 }
 .hero-bookmark__cover {
   position: relative;
-  border: 1px solid var(--ink);
-  background: var(--paper-deep);
-  transform: rotate(1.25deg);
-  box-shadow: 0 24px 54px rgb(0 0 0 / 0.42);
+  width: 214px;
+  height: 314px;
+  border: 0;
+  background: var(--ink);
+}
+.hero-bookmark__cover::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: 200px;
+  height: 300px;
+  border: 1px solid rgb(243 234 219 / 0.2);
 }
 .hero-bookmark__cover :deep(img) {
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 200px;
+  height: 300px;
+  object-fit: fill;
 }
 .hero-bookmark__copy {
   display: none;
@@ -427,28 +636,42 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
   line-height: 1.55;
 }
 .consent {
-  max-width: 850px;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: var(--s3);
-  align-items: start;
-  margin: var(--s7) auto 0;
+  max-width: none;
+  height: 68px;
+  min-height: 68px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin: 57px -64px -56px;
+  padding: 22px 64px;
+  background: #10152a;
   color: var(--paper);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 13px;
+  line-height: 24px;
+}
+.consent p {
+  display: flex;
+  align-items: center;
+  width: auto;
+  max-width: none;
+  margin: 0;
 }
 .consent__checkbox {
   position: relative;
-  width: 24px;
-  height: 24px;
-  margin-top: var(--s1);
+  width: 18px;
+  height: 18px;
+  margin-top: 0;
 }
 .consent__checkbox input {
   appearance: none;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   margin: 0;
-  border: 1px solid var(--ink);
+  border: 0;
   border-radius: 0;
-  background: var(--field);
+  background: var(--paper);
   cursor: pointer;
 }
 .consent__checkbox input:checked {
@@ -457,9 +680,9 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
 }
 .consent__checkbox svg {
   position: absolute;
-  inset: 3px;
-  width: 18px;
-  height: 18px;
+  inset: 2px;
+  width: 14px;
+  height: 14px;
   color: var(--paper);
   pointer-events: none;
   visibility: hidden;
@@ -468,13 +691,16 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
   visibility: visible;
 }
 .consent label {
+  white-space: nowrap;
   cursor: pointer;
 }
 .consent__link {
   display: inline-block;
-  margin-left: var(--s2);
+  flex-shrink: 0;
+  margin-left: 12px;
   color: var(--paper);
-  font-weight: 600;
+  font-weight: 400;
+  white-space: nowrap;
 }
 .hero-sheet-enter-active,
 .hero-sheet-leave-active {
@@ -488,44 +714,86 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
   opacity: 0;
   transform: translateX(-12px);
 }
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .heroes-scene {
-    grid-template-columns: minmax(220px, 0.7fr) minmax(420px, 1fr);
+    grid-template-columns: minmax(280px, 0.4fr) minmax(0, 1fr);
+    gap: 32px;
+    padding: 0 40px;
+  }
+  .hero-cast {
+    position: static;
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
   }
   .hero-bookmark {
     width: min(28vw, 300px);
   }
-  .hero-cast {
-    width: min(28vw, 300px);
+  .photo-sheet {
+    left: 32px;
+    right: 32px;
+    width: auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .hero-bookmark__copy {
-    margin-top: 24px;
+  .photo-slot {
+    width: 100%;
   }
 }
 @media (max-width: 760px) {
   .heroes-scene {
+    height: auto;
     min-height: 0;
     grid-template-columns: 1fr;
     gap: 24px;
-    padding: 0 0 24px;
+    padding: 0 20px 24px;
   }
   .hero-sheet {
-    margin-right: 20px;
-    margin-left: 20px;
+    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    max-width: none;
+    padding: 20px;
+    box-shadow: none;
+  }
+  .hero-sheet__head,
+  .hero-sheet__fields,
+  .photo-sheet,
+  .appearance-field,
+  .text-button,
+  .heroes-error {
+    position: static;
+  }
+  .hero-sheet__head {
+    height: auto;
+  }
+  .hero-sheet__head span {
+    position: static;
+  }
+  .hero-sheet__fields {
+    width: 100%;
+  }
+  .field input,
+  .field textarea {
+    margin-top: 8px;
+  }
+  .photo-sheet {
+    width: 100%;
+  }
+  .text-button {
+    align-self: flex-start;
   }
   .hero-cast {
     position: relative;
+    top: auto;
     bottom: auto;
     left: auto;
     grid-row: auto;
     width: auto;
-  }
-  .hero-sheet {
-    grid-column: auto;
-    max-width: none;
-  }
-  .hero-cast {
-    margin-inline: 20px;
+    margin-inline: 0;
   }
   .hero-cast__label {
     margin-bottom: 12px;
@@ -548,14 +816,12 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
     min-height: 48px;
     margin-top: 12px;
   }
-  .hero-sheet {
-    padding: 20px;
-    box-shadow: 0 20px 44px rgb(0 0 0 / 0.32);
-  }
   .photo-sheet {
+    grid-template-columns: repeat(3, 1fr);
     gap: 8px;
   }
   .photo-slot {
+    width: 100%;
     height: 132px;
     padding: 10px;
   }
@@ -585,11 +851,22 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
     font-size: 1.5rem;
   }
   .consent {
-    margin-top: 40px;
-    font-size: 0.875rem;
+    height: auto;
+    min-height: auto;
+    margin: 24px -20px -50px;
+    padding: 16px 20px;
+    justify-content: flex-start;
+    font-size: 14px;
+  }
+  .consent p {
+    display: block;
+  }
+  .consent label,
+  .consent__link {
+    white-space: normal;
   }
   .consent__link {
-    margin: 5px 0 0 var(--s2);
+    margin: 5px 0 0 8px;
   }
 }
 @media (max-width: 480px) {
@@ -600,11 +877,6 @@ useHead({ title: () => `${t("create.heroes.title")} | PanelTale` });
     align-items: flex-start;
     flex-direction: column;
     gap: 4px;
-  }
-}
-@media (min-width: 761px) and (max-width: 1050px) {
-  .heroes-scene {
-    padding-top: 32px;
   }
 }
 </style>

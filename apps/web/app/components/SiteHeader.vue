@@ -10,6 +10,12 @@ const languages = [
   { code: "zh", label: "中文" },
 ] as const;
 
+const { email, refreshMe } = useAuth();
+onMounted(() => {
+  if (!email.value) void refreshMe();
+});
+const authPath = computed(() => email.value ? localePath("/account") : localePath({ name: "login", query: { next: "/account" } }));
+
 const menuOpen = ref(false);
 const menuRoot = ref<HTMLElement | null>(null);
 const menuButton = ref<HTMLButtonElement | null>(null);
@@ -68,8 +74,10 @@ onBeforeUnmount(() => {
           <NuxtLink :to="`${localePath('/')}#how`" @click="closeMenu()">{{ t("nav.how") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#prices`" @click="closeMenu()">{{ t("nav.prices") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#faq`" @click="closeMenu()">{{ t("nav.faq") }}</NuxtLink>
+          <NuxtLink class="mobile-menu__auth" :to="authPath" @click="closeMenu()">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
         </div>
       </div>
+      <NuxtLink class="auth-link" :to="authPath">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
       <div class="lang" :aria-label="t('nav.language')">
         <a
           v-for="language in languages"
@@ -109,7 +117,8 @@ onBeforeUnmount(() => {
   gap: var(--s5);
 }
 .nav a,
-.lang a {
+.lang a,
+.auth-link {
   color: inherit;
   text-decoration: none;
   font-weight: 500;
@@ -168,19 +177,49 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--vermilion);
   outline-offset: 2px;
 }
+.mobile-menu__auth {
+  display: none;
+}
 @media (max-width: 1023px) {
+  .site-header__row {
+    gap: var(--s4);
+  }
   .mobile-menu {
     display: block;
-    position: absolute;
-    right: 132px;
   }
   .nav {
     display: none;
   }
+  .mobile-menu__auth {
+    display: block;
+    margin-top: var(--s2);
+    padding-top: var(--s3) !important;
+    border-top: 1px solid rgb(243 234 219 / 0.25);
+  }
 }
-@media (max-width: 767px) {
-  .mobile-menu {
-    right: 124px;
+@media (max-width: 480px) {
+  .site-header__row {
+    gap: var(--s3);
+  }
+  .auth-link {
+    display: none;
+  }
+  .mobile-menu__button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 var(--s2);
+    border: 1px solid currentColor;
+  }
+  .lang {
+    gap: var(--s2);
+  }
+  .lang a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 44px;
   }
 }
 </style>

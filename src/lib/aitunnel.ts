@@ -6,6 +6,61 @@ import { env } from "./env";
  * стоимость из usage.cost_rub (или «отложенная» — тогда добираем по X-Request-Id).
  */
 
+export type AITunnelNetworkDiagnostics = {
+  endpoint: string;
+  path: string;
+  timeoutMs: number;
+  requestBodyBytes: number;
+  stage: "dns" | "tcp" | "tls" | "sending_or_waiting_response" | "reading_body" | "unknown";
+  timedOut: boolean;
+  causeName: string | null;
+  causeCode: string | null;
+  causeMessage: string | null;
+  errno: string | number | null;
+  syscall: string | null;
+  address: string | null;
+  port: string | number | null;
+};
+
+function safeDiagnosticText(value: unknown) {
+  if (typeof value !== "string" || !value) return null;
+  return value
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/(authorization|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .slice(0, 300);
+}
+
+export function networkErrorDiagnostics(error: unknown, context: { baseUrl: string; path: string; timeoutMs: number; requestBodyBytes: number; stage: AITunnelNetworkDiagnostics["stage"] }): AITunnelNetworkDiagnostics {
+  const outer = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const cause = outer.cause && typeof outer.cause === "object" ? outer.cause as Record<string, unknown> : outer;
+  const code = typeof cause.code === "string" ? cause.code : null;
+  const message = safeDiagnosticText(cause.message);
+  const name = typeof cause.name === "string" ? cause.name : null;
+  let stage = context.stage;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") stage = "dns";
+  else if (["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(code ?? "")) stage = "tcp";
+  else if (code === "EPROTO" || /TLS|SSL|certificate|CERT_/i.test(`${code ?? ""} ${message ?? ""}`)) stage = "tls";
+  else if (code === "UND_ERR_HEADERS_TIMEOUT") stage = "sending_or_waiting_response";
+  else if (code === "UND_ERR_BODY_TIMEOUT") stage = "reading_body";
+  const timedOut = name === "AbortError" || name === "TimeoutError" || code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT" || code === "UND_ERR_HEADERS_TIMEOUT" || code === "UND_ERR_BODY_TIMEOUT";
+  return {
+    endpoint: new URL(context.baseUrl).origin,
+    path: context.path,
+    timeoutMs: context.timeoutMs,
+    requestBodyBytes: context.requestBodyBytes,
+    stage,
+    timedOut,
+    causeName: name,
+    causeCode: code,
+    causeMessage: message,
+    errno: typeof cause.errno === "string" || typeof cause.errno === "number" ? cause.errno : null,
+    syscall: typeof cause.syscall === "string" ? cause.syscall : null,
+    address: typeof cause.address === "string" ? cause.address : null,
+    port: typeof cause.port === "string" || typeof cause.port === "number" ? cause.port : null,
+  };
+}
+
 export class AITunnelError extends Error {
   constructor(
     message: string,
@@ -13,6 +68,7 @@ export class AITunnelError extends Error {
     public code: string | undefined,
     public requestId: string | undefined,
     public retryable: boolean,
+    public diagnostics?: AITunnelNetworkDiagnostics,
   ) {
     super(message);
     this.name = "AITunnelError";
@@ -40,12 +96,16 @@ async function post<T>(
   if (!e.AITUNNEL_API_KEY) throw new AITunnelError("AITUNNEL_API_KEY is empty", 0, "no_key", undefined, false);
   const bases = [e.AITUNNEL_BASE_URL, e.AITUNNEL_FALLBACK_BASE_URL];
   const maxAttempts = opts.maxAttempts ?? 3;
+  const serializedBody = JSON.stringify(body);
+  const requestBodyBytes = Buffer.byteLength(serializedBody);
   let baseIdx = 0;
   let lastErr: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs);
+    let responseRequestId: string | undefined;
+    let stage: AITunnelNetworkDiagnostics["stage"] = "sending_or_waiting_response";
     try {
       const res = await fetch(`${bases[baseIdx]}${path}`, {
         method: "POST",
@@ -53,10 +113,13 @@ async function post<T>(
           Authorization: `Bearer ${e.AITUNNEL_API_KEY}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(body),
+        body: serializedBody,
         signal: ctrl.signal,
+        redirect: "follow",
       });
-      const requestId = res.headers.get("x-request-id") ?? undefined;
+      responseRequestId = res.headers.get("x-request-id") ?? undefined;
+      const requestId = responseRequestId;
+      stage = "reading_body";
       const text = await res.text();
       if (!res.ok) {
         let code: string | undefined;
@@ -84,9 +147,13 @@ async function post<T>(
       };
     } catch (err) {
       if (err instanceof AITunnelError && !err.retryable) throw err;
-      lastErr = err;
-      // Сетевая ошибка / таймаут — пробуем зеркало
-      if (!(err instanceof AITunnelError)) baseIdx = (baseIdx + 1) % bases.length;
+      if (err instanceof AITunnelError) {
+        lastErr = err;
+      } else {
+        const diagnostics = networkErrorDiagnostics(err, { baseUrl: bases[baseIdx]!, path, timeoutMs: opts.timeoutMs, requestBodyBytes, stage });
+        lastErr = new AITunnelError("AITunnel network request failed", 0, diagnostics.causeCode ?? "network_error", responseRequestId, true, diagnostics);
+        baseIdx = (baseIdx + 1) % bases.length;
+      }
       if (attempt === maxAttempts) break;
       await sleep(1500 * attempt);
     } finally {
@@ -115,24 +182,28 @@ export type ChatMessage = { role: "system" | "user" | "assistant"; content: stri
 
 export async function chatJson<T>(
   messages: ChatMessage[],
-  opts: { model?: string; temperature?: number } = {},
+  opts: { model?: string; temperature?: number; maxAttempts?: number; maxTokens?: number; timeoutMs?: number } = {},
 ): Promise<CallResult<T>> {
-  const r = await post<{ choices: { message: { content: string } }[] }>(
+  const r = await post<{ choices: { message: { content: string }; finish_reason?: string }[] }>(
     "/chat/completions",
     {
       model: opts.model ?? env().AITUNNEL_TEXT_MODEL,
       messages,
       response_format: { type: "json_object" },
       temperature: opts.temperature ?? 0.8,
+      ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
     },
-    { timeoutMs: 120_000 },
+    { timeoutMs: opts.timeoutMs ?? 120_000, maxAttempts: opts.maxAttempts ?? 3 },
   );
-  const content = r.data.choices?.[0]?.message?.content ?? "";
+  const choice = r.data.choices?.[0];
+  if (!choice) throw new AITunnelError("Model returned no completion", 200, "empty_response", r.requestId, false);
+  if (choice.finish_reason === "length") throw new AITunnelError("Model returned an incomplete response", 200, "incomplete_response", r.requestId, false);
+  const content = choice.message?.content ?? "";
   let parsed: T;
   try {
     parsed = JSON.parse(content) as T;
   } catch {
-    throw new AITunnelError("Model returned invalid JSON", 200, "invalid_json", r.requestId, true);
+    throw new AITunnelError("Model returned invalid JSON", 200, "invalid_json", r.requestId, false);
   }
   return { ...r, data: parsed };
 }
@@ -159,7 +230,7 @@ function toDataUrl(buf: Buffer): string {
   return `data:${mime};base64,${buf.toString("base64")}`;
 }
 
-export async function generateImage(req: ImageRequest): Promise<CallResult<Buffer>> {
+export async function generateImage(req: ImageRequest & { maxAttempts?: number; timeoutMs?: number }): Promise<CallResult<Buffer>> {
   const e = env();
   const body: Record<string, unknown> = {
     model: req.model ?? e.AITUNNEL_IMAGE_MODEL,
@@ -178,12 +249,17 @@ export async function generateImage(req: ImageRequest): Promise<CallResult<Buffe
   }
   // Провайдер может думать до 9 минут; держим запас.
   const r = await post<{ data: { b64_json?: string }[] }>("/images/generations", body, {
-    timeoutMs: 10 * 60_000,
-    maxAttempts: 2,
+    timeoutMs: req.timeoutMs ?? 10 * 60_000,
+    maxAttempts: req.maxAttempts ?? 2,
   });
   const b64 = r.data.data?.[0]?.b64_json;
   if (!b64) throw new AITunnelError("No image in response", 200, "no_image", r.requestId, true);
   return { ...r, data: Buffer.from(b64, "base64") };
+}
+
+/** Одиночный вызов без повторов — для контролируемого платного запуска. */
+export async function generateImageOnce(req: ImageRequest, timeoutMs = 8 * 60_000): Promise<CallResult<Buffer>> {
+  return generateImage({ ...req, maxAttempts: 1, timeoutMs });
 }
 
 /** Общий хвост промпта: модели не должны рисовать текст — всё накладываем сами. */

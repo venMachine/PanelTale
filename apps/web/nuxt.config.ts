@@ -3,6 +3,19 @@ export default defineNuxtConfig({
   compatibilityDate: "2026-12-01",
   devtools: { enabled: false },
   modules: ["@nuxtjs/i18n"],
+  runtimeConfig: {
+    public: {
+      apiBase: "",
+    },
+  },
+  nitro: {
+    devProxy: {
+      "/api": {
+        target: "http://localhost:3100/api",
+        changeOrigin: true,
+      },
+    },
+  },
   css: [
     "@fontsource/dela-gothic-one/cyrillic-400.css",
     "@fontsource/dela-gothic-one/latin-400.css",

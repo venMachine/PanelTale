@@ -12,6 +12,8 @@ const bool = z
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_URL: z.url().default("http://localhost:3000"),
+  // Публичный URL фронтенда (Nuxt): сюда ведут magic link и редиректы после входа
+  WEB_URL: z.url().default("http://localhost:3210"),
   DATABASE_URL: z.string().min(1),
 
   // AITunnel — единственный провайдер ИИ

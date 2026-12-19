@@ -7,6 +7,51 @@ const pages = [
   { id: "manga", image: "style-manga", detail: "/img/story-manga-detail.webp", reaction: "/img/story-manga-reaction.webp", nameKey: "styles.items.manga.name" },
   { id: "superhero", image: "style-superhero", detail: "/img/story-superhero-detail.webp", reaction: "/img/story-superhero-reaction.webp", nameKey: "styles.items.superhero.name" },
 ];
+
+useGsapReveal(root, (gsap, rootElement) => {
+  const media = gsap.matchMedia();
+  media.add("(min-width: 1024px)", () => {
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement.querySelector(".examples"),
+        start: "top 92%",
+        end: "center 52%",
+        scrub: 0.8,
+      },
+    });
+    timeline
+      .fromTo(rootElement.querySelector(".spread"),
+        { scale: 0.92, rotateX: 5, transformPerspective: 1300, transformOrigin: "50% 55%", y: 28 },
+        { scale: 1, rotateX: 0, y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".examples__text"),
+        { y: -26 },
+        { y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelectorAll(".spread .panel--detail"),
+        { y: 12 },
+        { y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelectorAll(".spread .panel--reaction"),
+        { y: -12 },
+        { y: 0, ease: "none" }, 0);
+  });
+  media.add("(max-width: 1023px)", () => {
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement.querySelector(".examples"),
+        start: "top 92%",
+        end: "center 58%",
+        scrub: 0.8,
+      },
+    });
+    timeline
+      .fromTo(rootElement.querySelector(".spread"),
+        { scale: 0.94, y: 24, transformOrigin: "50% 30%" },
+        { scale: 1, y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".examples__text"),
+        { y: -18 },
+        { y: 0, ease: "none" }, 0);
+  });
+  return () => media.revert();
+});
 </script>
 
 <template>

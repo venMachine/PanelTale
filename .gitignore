@@ -39,6 +39,7 @@ yarn-error.log*
 # local data and uploaded files
 .data/
 /storage
+/design/review/full-comic/
 
 # vercel
 .vercel

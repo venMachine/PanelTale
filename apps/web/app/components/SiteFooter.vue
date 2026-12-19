@@ -11,6 +11,7 @@ const localePath = useLocalePath();
         <NuxtLink :to="localePath('/offer')">{{ t("footer.offer") }}</NuxtLink>
         <NuxtLink :to="localePath('/consent')">{{ t("footer.consent") }}</NuxtLink>
         <NuxtLink :to="localePath('/privacy')">{{ t("footer.privacy") }}</NuxtLink>
+        <NuxtLink :to="localePath('/delivery')">{{ t("footer.delivery") }}</NuxtLink>
         <a href="mailto:hello@paneltale.ru">{{ t("footer.contact") }}</a>
       </nav>
     </div>

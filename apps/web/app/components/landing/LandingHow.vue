@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const root = ref<HTMLElement | null>(null);
+const tabButtons = ref<HTMLButtonElement[]>([]);
 let readerAnimation: Animation | null = null;
 let selectionVersion = 0;
 const STEP_IDS = ["occasion", "heroes", "story", "preview"] as const;
@@ -40,8 +41,52 @@ const selectPage = async (index: number) => {
   });
 };
 const selectRelative = (direction: number) => {
-  void selectPage((active.value + direction + steps.value.length) % steps.value.length);
+  const nextIndex = (active.value + direction + steps.value.length) % steps.value.length;
+  void selectPage(nextIndex);
+  tabButtons.value[nextIndex]?.focus();
 };
+
+useGsapReveal(root, (gsap, rootElement) => {
+  const media = gsap.matchMedia();
+  media.add("(min-width: 1024px)", () => {
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement.querySelector(".how__desktop"),
+        start: "top 88%",
+        end: "center 55%",
+        scrub: 0.7,
+      },
+    });
+    timeline
+      .fromTo(rootElement.querySelector(".how__reader"),
+        { scale: 1.08, rotateX: 5, transformPerspective: 1100, transformOrigin: "50% 62%" },
+        { scale: 1, rotateX: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".how__navigation"),
+        { y: 26 },
+        { y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".section-head"),
+        { y: -16 },
+        { y: 0, ease: "none" }, 0);
+  });
+  media.add("(max-width: 1023px)", () => {
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: rootElement.querySelector(".how__list"),
+        start: "top 90%",
+        end: "center 62%",
+        scrub: 0.7,
+      },
+    });
+    timeline
+      .fromTo(rootElement.querySelector(".how__list"),
+        { y: 36 },
+        { y: 0, ease: "none" }, 0)
+      .fromTo(rootElement.querySelector(".section-head"),
+        { y: -14 },
+        { y: 0, ease: "none" }, 0);
+  });
+  return () => media.revert();
+});
 
 onBeforeUnmount(() => {
   selectionVersion += 1;
@@ -63,6 +108,7 @@ onBeforeUnmount(() => {
               v-for="(step, index) in steps"
               :id="`how-tab-${index}`"
               :key="step.title"
+              ref="tabButtons"
               type="button"
               role="tab"
               :aria-selected="active === index"

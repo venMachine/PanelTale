@@ -1,6 +1,11 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const localePath = useLocalePath();
+const { email, refreshMe } = useAuth();
+onMounted(() => {
+  if (!email.value) void refreshMe();
+});
+const createPath = computed(() => email.value ? localePath("/account") : localePath({ name: "login", query: { next: "/account" } }));
 </script>
 
 <template>
@@ -17,7 +22,7 @@ const localePath = useLocalePath();
     </div>
     <div class="container final__content">
       <h2 id="final-title" class="h1">{{ t("final.title") }}</h2>
-      <UiButton :to="localePath('/create/occasion')">{{ t("final.cta") }}</UiButton>
+      <UiButton :to="createPath">{{ t("final.cta") }}</UiButton>
     </div>
   </section>
 </template>

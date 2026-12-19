@@ -17,7 +17,14 @@ export const useGsapReveal = (root: Ref<HTMLElement | null>, setup: RevealSetup)
     gsap.registerPlugin(ScrollTrigger);
     const rootElement = root.value;
     const setupCleanup = gsap.context(() => setup(gsap, rootElement), rootElement);
-    cleanup = () => setupCleanup.revert();
+    ScrollTrigger.refresh();
+    document.fonts?.ready.then(() => ScrollTrigger.refresh()).catch(() => {});
+    const onLoad = () => ScrollTrigger.refresh();
+    window.addEventListener("load", onLoad);
+    cleanup = () => {
+      window.removeEventListener("load", onLoad);
+      setupCleanup.revert();
+    };
   });
 
   onBeforeUnmount(() => {

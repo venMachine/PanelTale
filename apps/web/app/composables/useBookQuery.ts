@@ -1,41 +1,48 @@
 import { computed } from "vue";
 import { useNuxtApp } from "nuxt/app";
 import { useRoute, type LocationQueryRaw } from "vue-router";
+import { getDefaultPageCount, isAllowedPageCount, parsePageCount } from "../../../../src/config/book";
 import { OCCASIONS, STYLES } from "../data/catalog";
-import { getAllowedPages, type BookFormat, type ComicStyleId } from "../data/pricing";
+import { type BookFormat, type ComicStyleId } from "../data/pricing";
 
 export function useBookQuery() {
   const route = useRoute();
+  const { locale } = useI18n();
   const localePath = useNuxtApp().$localePath as (target: { path: string; query: LocationQueryRaw }) => string;
 
+  const occasionQueryValid = computed(() => route.query.o === undefined || (typeof route.query.o === "string" && OCCASIONS.some((item) => item.id === route.query.o)));
   const occasionId = computed(() => {
     const value = route.query.o;
     return typeof value === "string" && OCCASIONS.some((item) => item.id === value) ? value : "anniversary";
   });
+  const styleQueryValid = computed(() => route.query.s === undefined || (typeof route.query.s === "string" && STYLES.some((item) => item.id === route.query.s)));
   const styleId = computed<ComicStyleId>(() => {
     const value = route.query.s;
     return typeof value === "string" && STYLES.some((item) => item.id === value) ? (value as ComicStyleId) : "manga";
   });
   const pageCount = computed(() => {
-    const allowed = getAllowedPages(styleId.value);
-    const value = Number(route.query.p);
-    return Number.isInteger(value) && allowed.includes(value) ? value : allowed[0]!;
+    if (!styleQueryValid.value) return Number.NaN;
+    if (route.query.p === undefined) return getDefaultPageCount(styleId.value)!;
+    return parsePageCount(route.query.p) ?? Number.NaN;
   });
-  const format = computed<BookFormat>(() => (route.query.f === "digital" ? "digital" : "print"));
+  const pageCountValid = computed(() => styleQueryValid.value && isAllowedPageCount(styleId.value, pageCount.value));
+  const printAvailable = computed(() => locale.value === "ru");
+  const format = computed<BookFormat>(() => (route.query.f === "print" && printAvailable.value ? "print" : "digital"));
+  const configurationValid = computed(() => occasionQueryValid.value && styleQueryValid.value && pageCountValid.value);
 
   function bookPath(path: string, query: LocationQueryRaw = {}) {
     return localePath({
       path,
       query: {
         ...route.query,
-        o: occasionId.value,
-        s: styleId.value,
-        p: pageCount.value,
+        o: occasionQueryValid.value ? occasionId.value : route.query.o,
+        s: styleQueryValid.value ? styleId.value : route.query.s,
+        p: pageCountValid.value ? pageCount.value : route.query.p,
         f: format.value,
         ...query,
       },
     });
   }
 
-  return { occasionId, styleId, pageCount, format, bookPath };
+  return { occasionId, styleId, pageCount, pageCountValid, configurationValid, format, printAvailable, bookPath };
 }

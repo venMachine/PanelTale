@@ -30,28 +30,34 @@ const contentStyle = (index: number) => {
 };
 
 onMounted(async () => {
-  if (!window.matchMedia("(min-width: 1024px)").matches || window.matchMedia("(prefers-reduced-motion: reduce)").matches || !root.value || lenis) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !root.value || lenis) return;
   cinematic.value = true;
   await nextTick();
-  const [{ gsap }, { ScrollTrigger }, { default: Lenis }] = await Promise.all([
+  const desktop = window.matchMedia("(min-width: 1024px)").matches;
+  const [{ gsap }, { ScrollTrigger }, lenisModule] = await Promise.all([
     import("gsap"),
     import("gsap/ScrollTrigger"),
-    import("lenis"),
+    desktop ? import("lenis") : Promise.resolve(null),
   ]);
   gsap.registerPlugin(ScrollTrigger);
-  lenis = new Lenis({
-    duration: 0.9,
-    smoothWheel: true,
-    wheelMultiplier: 1,
-    anchors: true,
-    respectReducedMotion: true,
-  });
-  lenis.on("scroll", ScrollTrigger.update);
-  const raf = (time: number) => lenis?.raf(time * 1000);
-  gsap.ticker.add(raf);
-  gsap.ticker.lagSmoothing(0);
-  const onVisibility = () => document.hidden ? lenis?.stop() : lenis?.start();
-  document.addEventListener("visibilitychange", onVisibility);
+  let raf: ((time: number) => void) | null = null;
+  let onVisibility: (() => void) | null = null;
+  if (desktop && lenisModule) {
+    const Lenis = lenisModule.default;
+    lenis = new Lenis({
+      duration: 0.9,
+      smoothWheel: true,
+      wheelMultiplier: 1,
+      anchors: true,
+      respectReducedMotion: true,
+    });
+    lenis.on("scroll", ScrollTrigger.update);
+    raf = (time: number) => lenis?.raf(time * 1000);
+    gsap.ticker.add(raf);
+    gsap.ticker.lagSmoothing(0);
+    onVisibility = () => document.hidden ? lenis?.stop() : lenis?.start();
+    document.addEventListener("visibilitychange", onVisibility);
+  }
   const trigger = ScrollTrigger.create({
     trigger: root.value.querySelector(".styles__stage"),
     start: "top top",
@@ -72,11 +78,12 @@ onMounted(async () => {
   });
   cleanup = () => {
     trigger.kill();
-    document.removeEventListener("visibilitychange", onVisibility);
-    gsap.ticker.remove(raf);
+    if (onVisibility) document.removeEventListener("visibilitychange", onVisibility);
+    if (raf) gsap.ticker.remove(raf);
     lenis?.destroy();
     lenis = null;
   };
+  document.fonts?.ready.then(() => ScrollTrigger.refresh()).catch(() => {});
 });
 onBeforeUnmount(() => cleanup?.());
 </script>
@@ -106,7 +113,7 @@ onBeforeUnmount(() => cleanup?.());
                 :widths="[320, 640]"
                 :width="640"
                 :height="960"
-                :sizes="cinematic ? '58vw' : '(max-width: 640px) 50vw, 280px'"
+                :sizes="cinematic ? '(max-width: 1023px) 100vw, 58vw' : '(max-width: 640px) 50vw, 280px'"
                 :eager="index === 0"
                 :alt="t('styles.imageAlt', { name: t(`styles.items.${s.id}.name`) })"
               />
@@ -344,6 +351,67 @@ onBeforeUnmount(() => cleanup?.());
   height: 100%;
   background: currentColor;
   transform-origin: left;
+}
+@media (max-width: 1023px) {
+  .is-cinematic .styles__stage {
+    height: 300vh;
+  }
+  .is-cinematic .book {
+    padding: 0;
+  }
+  .is-cinematic .book__cover,
+  .is-cinematic .book--superhero .book__cover,
+  .is-cinematic .book--fairytale .book__cover {
+    inset: 0;
+  }
+  .is-cinematic .book__cover::before,
+  .is-cinematic .book--superhero .book__cover::before,
+  .is-cinematic .book--fairytale .book__cover::before {
+    inset: 0;
+    width: auto;
+    background:
+      linear-gradient(180deg, rgb(15 14 29 / 0.3) 0%, rgb(15 14 29 / 0.08) 34%, rgb(15 14 29 / 0.82) 100%);
+  }
+  .is-cinematic .book--manga .book__cover::before {
+    background:
+      linear-gradient(180deg, rgb(217 213 204 / 0.2) 0%, rgb(217 213 204 / 0.05) 34%, rgb(217 213 204 / 0.88) 100%);
+  }
+  .is-cinematic .book__cover :deep(img) {
+    object-position: 50% 34%;
+  }
+  .is-cinematic .book__content,
+  .is-cinematic .book--manga .book__content,
+  .is-cinematic .book--superhero .book__content,
+  .is-cinematic .book--fairytale .book__content {
+    top: auto;
+    right: var(--pad-x);
+    bottom: 12svh;
+    left: var(--pad-x);
+    width: auto;
+    max-width: none;
+    transform: none;
+    text-align: left;
+  }
+  .is-cinematic .book--superhero .book__tagline {
+    margin-left: 0;
+  }
+  .is-cinematic .book__index {
+    margin-bottom: var(--s3);
+  }
+  .is-cinematic .book__name {
+    font-size: clamp(2.75rem, 11vw, 4.5rem);
+  }
+  .is-cinematic .book__tagline {
+    max-width: 34ch;
+    margin-top: var(--s4);
+    padding: 0;
+    background: none;
+    font-size: 1rem;
+  }
+  .is-cinematic .styles__progress {
+    right: var(--pad-x);
+    bottom: var(--s5);
+  }
 }
 @media (max-width: 900px) {
   .shelf {

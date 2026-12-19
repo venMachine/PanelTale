@@ -2,6 +2,11 @@
 const { t } = useI18n();
 const localePath = useLocalePath();
 const titleLines = computed(() => t("hero.title").split("\n"));
+const { email, refreshMe } = useAuth();
+onMounted(() => {
+  if (!email.value) void refreshMe();
+});
+const createPath = computed(() => email.value ? localePath("/account") : localePath({ name: "login", query: { next: "/account" } }));
 </script>
 
 <template>
@@ -30,10 +35,9 @@ const titleLines = computed(() => t("hero.title").split("\n"));
       </h1>
       <p class="hero__lead">{{ t("hero.lead") }}</p>
       <div class="hero__actions">
-        <UiButton :to="localePath('/create/occasion')">{{ t("hero.primary") }}</UiButton>
+        <UiButton :to="createPath">{{ t("hero.primary") }}</UiButton>
         <UiButton href="#styles" variant="on-ink">{{ t("hero.secondary") }}</UiButton>
       </div>
-      <p class="hero__note">{{ t("hero.note") }}</p>
     </div>
   </section>
 </template>
@@ -178,12 +182,6 @@ const titleLines = computed(() => t("hero.title").split("\n"));
   transform: translate(4px, 4px);
   box-shadow: none;
 }
-.hero__note {
-  margin-top: 0;
-  color: rgb(243 234 219 / 0.66);
-  font-size: 0.9375rem;
-  font-weight: 400;
-}
 
 @keyframes hero-art {
   from { clip-path: inset(0 0 100% 0); }
@@ -208,6 +206,15 @@ const titleLines = computed(() => t("hero.title").split("\n"));
   .hero :deep(.nav) {
     display: none;
   }
+  .hero :deep(.logo) {
+    position: static;
+    left: auto;
+    margin-right: auto;
+    transform: none;
+  }
+  .hero :deep(.lang) {
+    margin-left: 0;
+  }
   .hero__title {
     max-width: 480px;
     font-size: clamp(2.75rem, 5vw, 3.5rem);
@@ -220,8 +227,6 @@ const titleLines = computed(() => t("hero.title").split("\n"));
     padding-inline: 24px;
   }
   .hero :deep(.logo) {
-    left: 24px;
-    transform: none;
     font-size: 1rem;
   }
   .hero :deep(.lang) {
@@ -252,9 +257,6 @@ const titleLines = computed(() => t("hero.title").split("\n"));
   }
   .hero__actions :deep(.btn) {
     min-height: 52px;
-  }
-  .hero__note {
-    color: rgb(243 234 219 / 0.76);
   }
   .hero__art {
     position: relative;
@@ -287,8 +289,6 @@ const titleLines = computed(() => t("hero.title").split("\n"));
     padding-inline: 16px;
   }
   .hero :deep(.logo) {
-    left: 16px;
-    transform: none;
     font-size: 0.9375rem;
   }
   .hero :deep(.lang) {
@@ -352,9 +352,6 @@ const titleLines = computed(() => t("hero.title").split("\n"));
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 5px;
-  }
-  .hero__note {
-    margin-top: 0;
   }
 }
 </style>

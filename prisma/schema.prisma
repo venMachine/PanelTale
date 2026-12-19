@@ -103,6 +103,13 @@ model Order {
   occasion     String // id из src/occasions
   styleId      String // id из src/styles
   productKind  ProductKind?
+  pageCount    Int? // выбранный объём страниц (диапазон зависит от стиля)
+  currentStep  String? // шаг мастера: occasion | style | heroes | story | preview
+  previewStep  String? // not_started | queued | cover | page | ready | error
+  previewRevision Int @default(0) // версия исходных данных бесплатного предпросмотра
+  previewDisplayRevision Int? // какая revision показывается в Preview/кабинете; null — последняя
+  previewInputHash String? // sha256 снимка данных, из которых собрано preview (устаревание при правках)
+  title       String? // название комикса, задаёт пользователь; null — локализованный fallback
   priceMinor   Int?
   currency     Currency?
   // Посвящение
@@ -201,7 +208,7 @@ model Generation {
   model       String
   status      GenerationStatus @default(QUEUED)
   attempts    Int              @default(0)
-  costRub     Decimal          @default(0) @db.Decimal(12, 4) // usage.cost_rub
+  costRub     Decimal?         @default(0) @db.Decimal(12, 4) // usage.cost_rub; null — стоимость ещё не рассчитана (pending)
   error       String?
   requestMeta Json? // размер, число референсов, без персональных данных
   createdAt   DateTime         @default(now())
@@ -284,4 +291,56 @@ model PreviewQuota {
 model AlertSent {
   key    String   @id // npd-2000000-2026
   sentAt DateTime @default(now())
+}
+
+
+model ComicRevision {
+  id              String   @id @default(cuid())
+  orderId         String
+  revision        Int
+  modelId         String
+  profileJson     Json
+  status          String   @default("pending")
+  lastSuccessPage Int      @default(-1)
+  errorReason     String?
+  errorRequestId  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([orderId, revision])
+  @@index([orderId, status])
+}
+
+model AdminEvent {
+  id             String   @id @default(cuid())
+  orderId        String
+  revision       Int
+  eventType      String
+  modelId        String?
+  reason         String?
+  pageNumber     Int?
+  safeText       String
+  deliveryStatus String   @default("pending")
+  createdAt      DateTime @default(now())
+
+  @@index([deliveryStatus, createdAt])
+  @@index([orderId, revision])
+}
+
+model Review {
+  id                 String    @id @default(cuid())
+  orderId            String
+  revision           Int
+  reviewerModel      String
+  status             String
+  findingsJson       Json?
+  requestId          String?
+  costRub            Decimal?  @db.Decimal(12, 4)
+  uncheckedPagesJson Json?
+  errorReason        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([orderId, revision])
+  @@index([status])
 }

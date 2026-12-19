@@ -2,7 +2,7 @@
   "lang": "中文",
   "seo": {
     "title": "PanelTale：以亲友为主角的定制漫画礼物",
-    "description": "根据您的照片和故事，制作以亲友为主角的漫画书，可选日漫、超级英雄、水彩童话或网络漫画风格。封面和第一页免费。"
+    "description": "根据您的照片和故事，制作以亲友为主角的漫画书，可选日漫、超级英雄、水彩童话或网络漫画风格。"
   },
   "nav": {
     "sections": "页面导航",
@@ -11,14 +11,15 @@
     "prices": "价格",
     "faq": "常见问题",
     "menu": "菜单",
+    "login": "登录",
+    "cabinet": "个人中心",
     "language": "网站语言"
   },
   "hero": {
     "title": "你的故事，\n成为真正的\n漫画书",
-    "lead": "我们会根据您的照片和故事创作专属漫画，并印制为实体书",
+    "lead": "我们会根据您的照片和故事创作专属漫画，以数字形式交付",
     "primary": "制作漫画",
     "secondary": "查看风格",
-    "note": "封面和第一页免费",
     "imageAlt": "双手递出一本打开的漫画书，书中的角色正向收书人伸出手"
   },
   "occasions": {
@@ -57,6 +58,7 @@
     },
     "progressLabel": "漫画书制作步骤",
     "progress": "第 {current} 步，共 {total} 步：{name}",
+    "progressShort": "第 {current} 步，共 {total} 步",
     "next": "下一步",
     "back": "返回",
     "backToStory": "返回故事"
@@ -71,8 +73,7 @@
       "previewAlt": "{name}的插画示例",
       "chapter": "场合 {number}",
       "selected": "您已选择：{name}",
-      "next": "选择画风",
-      "note": "封面和第一页免费"
+      "next": "选择画风"
     },
     "style": {
       "title": "选择绘画风格",
@@ -80,11 +81,14 @@
       "groupLabel": "绘画风格",
       "chapter": "画风 {number}",
       "selected": "您已选择：{name}",
-      "hint": "付款前可以更改画风。封面和第一页免费。"
+      "pagesLabel": "漫画页数",
+      "pagesRange": "可选：{min}–{max}页，步长{step}",
+      "pagesInvalidOption": "请选择允许的页数",
+      "pagesInvalid": "当前页数不适用于此风格。"
     },
     "heroes": {
       "title": "谁是故事的主角？",
-      "lead": "最多四人。每人上传1至3张照片，或简单描述外貌。",
+      "lead": "最多三人。每人上传1至3张照片，或简单描述外貌。",
       "castLabel": "书中角色",
       "demo": {
         "masha": "玛莎",
@@ -109,49 +113,55 @@
       "selectedStyle": "已选画风",
       "bookmarkHint": "书中的角色将采用这种绘画风格。",
       "consent": "同意为制作漫画书处理照片。角色绘制完成后，我们会删除原始照片。",
-      "consentLink": "了解照片处理同意书"
+      "consentLink": "了解照片处理同意书",
+      "unnamed": "角色 {number}",
+      "addMore": "添加角色（还可添加{count}人）",
+      "errors": {
+        "type": "文件格式仅限 JPG、PNG 或 WebP",
+        "size": "文件超过 10 MB，请选择更小的照片",
+        "limit": "该角色已有 3 张照片",
+        "consent": "要继续，请勾选照片处理同意书",
+        "heroes": "请填写角色姓名，并添加照片或外貌描述",
+        "lastHero": "书中至少需要保留一个角色",
+        "network": "无法连接服务器——连接恢复后数据将自动保存"
+      },
+      "removePhoto": "删除照片 {number}"
     },
     "story": {
-      "title": "讲述您的故事",
-      "lead": "回答几个问题，或选择“帮我创作”。之后可以修改每个画面。",
-      "next": "查看预览",
-      "questionsLabel": "故事问题",
-      "meeting": "你们是如何相识的？",
-      "likes": "她喜欢什么？",
-      "funny": "有趣的往事",
-      "optional": "选填",
-      "funnyPlaceholder": "一段至今仍会让你们微笑的小故事",
-      "invent": "帮我创作",
-      "storyboard": "故事分镜",
-      "pageCount": "演示：8个关键场景",
+      "title": "故事愿望",
+      "lead": "描述您想要的故事：氛围、关键时刻、角色。我们会根据您的愿望创作故事。",
+      "next": "下一步",
+      "wishesLabel": "故事愿望",
+      "wishes": "您的愿望",
+      "wishesPlaceholder": "例如：我想要一个关于我们旅行中相识的故事，带点幽默，结尾有出人意料的转折",
+      "generate": "创建故事",
+      "attemptsLeft": "剩余尝试次数：{count}",
+      "progress": {
+        "checking_model": "检查模型中…",
+        "writing_story": "撰写故事中…",
+        "building_panels": "组装画面中…",
+        "saving": "保存中…",
+        "story_ready": "故事已就绪",
+        "story_error": "错误"
+      },
+      "errors": {
+        "network": "无法连接服务器，请重试",
+        "generateFailed": "无法创建故事（代码：{status}）。请重试。",
+        "pollFailed": "无法获取状态，请尝试刷新页面。",
+        "maxAttempts": "已达尝试次数上限。数据已保存。",
+        "stale": "数据已更改。请重新生成故事以继续。",
+        "noDraft": "未找到草稿。请返回上一步。"
+      },
       "editFrame": "修改画面 {number}",
-      "dedication": "献词",
-      "dedicationHint": "在书的独立页面写下几句心里话。",
       "to": "送给谁",
       "from": "谁赠送",
       "date": "送礼日期",
-      "dedicationText": "献词内容",
-      "demo": {
-        "meeting": "大学二年级时，我们在买咖啡的队伍里相识。萨沙把卡布奇诺洒在了我的笔记上",
-        "likes": "登山、猫咪布夏和周日的奶酪饼",
-        "scene1": "排队买咖啡，卡布奇诺洒在笔记上",
-        "scene2": "萨沙带来一份重新手写的笔记",
-        "scene3": "第一次去山里旅行",
-        "scene4": "布夏躲进背包",
-        "scene5": "山口的暴风雨",
-        "scene6": "篝火旁的奶酪饼",
-        "scene7": "萨沙准备惊喜",
-        "scene8": "纪念日：还是那家咖啡店",
-        "to": "玛莎",
-        "from": "萨沙",
-        "dedication": "五年相伴，没有一天无聊"
-      }
+      "dedicationText": "献词内容"
     },
     "preview": {
       "title": "您的漫画书快准备好了",
-      "lead": "封面和第一页免费。所选页数的其余页面将在付款后绘制。",
-      "spreadLabel": "封面和第一页",
-      "firstSpread": "您的第一个跨页",
+      "spreadLabel": "封面",
+      "firstSpread": "您的新故事",
       "cover": "封面",
       "pageOne": "第1页",
       "demoTitle": "玛莎和萨沙",
@@ -168,8 +178,19 @@
       "format": "图书格式",
       "email": "用于接收收据和漫画链接的邮箱",
       "pay": "支付 {price}",
+      "checkoutPending": "正在打开支付页面…",
       "offer": "点击“支付”即表示您接受",
-      "offerLink": "服务条款"
+      "offerLink": "服务条款",
+      "backendNote": "支付与生成将在下一阶段开放",
+      "genStatus": {
+        "not_started": "预览尚未开始",
+        "queued": "排队生成中…",
+        "cover": "正在生成封面…",
+        "page": "正在生成第一页…",
+        "ready": "封面已就绪（测试适配器，非AI）",
+        "error": "预览生成失败。数据已保存，请重试。",
+        "readyLive": "封面已就绪"
+      }
     }
   },
   "styles": {
@@ -205,15 +226,15 @@
       },
       "heroes": {
         "title": "添加角色",
-        "text": "最多四人。每人上传1至3张照片，或简单描述外貌：发型、眼镜、喜欢的夹克。"
+        "text": "最多三人。每人上传1至3张照片，或简单描述外貌：发型、眼镜、喜欢的夹克。"
       },
       "story": {
-        "title": "讲述您的故事",
-        "text": "回答几个问题：如何相识、对方喜欢什么、哪些往事至今仍会让你们开怀大笑。也可以选择“帮我创作”。每个画面都可以修改。"
+        "title": "故事愿望",
+        "text": "描述您想要的故事：氛围、关键时刻、角色。我们会根据您的愿望创作故事。"
       },
       "preview": {
         "title": "预览并付款",
-        "text": "您可以免费查看封面和第一页。付款后，我们会完成其余页面，并发送PDF和在线漫画链接，方便转发给收礼人。"
+        "text": "付款后，我们会完成其余页面，并发送PDF和在线漫画链接，方便转发给收礼人。"
       }
     },
     "source": "照片或描述",
@@ -256,13 +277,13 @@
     "print": {
       "title": "实体漫画书",
       "format": "A5精装",
-      "delivery": "已包含CDEK在俄罗斯和独联体地区的配送",
+      "delivery": "配送按CDEK标准单独收费",
       "digital": "同时包含收礼人的PDF和在线漫画"
     },
     "digital": {
       "title": "数字版",
       "imageAlt": "平板电脑上显示的数字漫画",
-      "format": "与实体书相同的页数",
+      "format": "您选择的页数",
       "pdf": "可自行打印的PDF",
       "online": "可发送给收礼人的在线漫画链接"
     }
@@ -279,8 +300,8 @@
         "a": "成品是按所选风格绘制的插画，不是照片。面部特征、发型、眼镜和喜欢的服装会让角色更易辨认。付款前即可查看封面和第一页，您可以自行判断相似度。单独画面可以重绘。"
       },
       "delivery": {
-        "q": "配送需要多久？",
-        "a": "取决于所在城市。CDEK会计算配送时间，我们会在付款前的结算页面显示。"
+        "q": "多久能收到漫画？",
+        "a": "付款完成后，完成的漫画（PDF文件和在线漫画链接）将发送至您的邮箱。制作时间和说明会在付款前的结算页面展示。"
       },
       "dialogue": {
         "q": "可以修改角色对白吗？",
@@ -292,12 +313,125 @@
       },
       "deliveryContents": {
         "q": "付款后会收到什么？",
-        "a": "我们会完成其余页面，并通过电子邮件发送PDF和在线漫画链接。您可以将链接转发给收礼人。实体书由CDEK配送。"
+        "a": "我们会完成其余页面，并通过电子邮件发送PDF和在线漫画链接。您可以将链接转发给收礼人。"
       }
     }
   },
+  "legal": {
+    "offer": {
+      "title": "公开要约",
+      "sections": [
+        {
+          "heading": "服务提供方与合同标的",
+          "text": "PanelTale制作个性化数字漫画，并按订单印刷书籍。服务提供方：{'['}ФИО самозанятого{']'}，自雇个人，税号{'['}ИНН{']'}。本要约规定订购、付款和获取漫画的条件。"
+        },
+        {
+          "heading": "订购与付款",
+          "texts": [
+            "请选择场合、风格、页数和格式，并描述角色与故事。付款前，网站会显示订单内容和价格。付款由YooKassa处理。",
+            "支付订单即表示接受本要约。自此时起，合同视为按照本页条款订立。"
+          ]
+        },
+        {
+          "heading": "数字版",
+          "text": "付款后开始生成页面。完成的漫画可在个人账户中阅读。如果订单已生成PDF，下载链接会显示在订单页面。"
+        },
+        {
+          "heading": "印刷版",
+          "text": "印刷一本书的费用为3000 ₽。配送按CDEK费率单独收费。可配送地区和方式列于“配送与付款”页面。"
+        },
+        {
+          "heading": "咨询与退款",
+          "text": "如有订单、成品、技术问题或退款方面的疑问，请发送邮件至taya.talks.studio{'@'}gmail.com，并注明订单号和具体情况。"
+        }
+      ]
+    },
+    "privacy": {
+      "title": "个人信息处理政策",
+      "sections": [
+        {
+          "heading": "个人信息处理方",
+          "text": "个人信息处理方为{'['}ФИО самозанятого{']'}，税号{'['}ИНН{']'}，邮箱taya.talks.studio{'@'}gmail.com。本政策说明PanelTale如何依据俄罗斯联邦2006年7月27日第152-FZ号《个人信息法》处理个人信息。"
+        },
+        {
+          "heading": "订单所需信息",
+          "text": "我们处理您的邮箱、所选订单参数、故事和献词、角色姓名与描述以及上传的照片。邮箱用于登录个人账户和订单沟通。"
+        },
+        {
+          "heading": "照片与生成",
+          "text": "照片仅用于生成漫画。为完成订单，图像和角色描述会传输给AI服务提供方。生成完成后，原始照片将被删除。"
+        },
+        {
+          "heading": "付款",
+          "text": "付款信息由YooKassa处理。PanelTale不会获取您的卡号、有效期或安全码。"
+        },
+        {
+          "heading": "技术Cookie",
+          "text": "Cookie用于登录个人账户、保存会话和语言选择。这些技术Cookie用于维持网站运行。"
+        },
+        {
+          "heading": "您的权利",
+          "text": "您可以查询个人信息处理情况，要求更正或删除信息，也可以撤回同意。请使用订单中的邮箱发送请求至taya.talks.studio{'@'}gmail.com。"
+        }
+      ]
+    },
+    "consent": {
+      "title": "个人信息和图像处理同意书",
+      "sections": [
+        {
+          "heading": "同意事项",
+          "text": "在PanelTale创建订单时，您允许我们处理您的邮箱、订单信息、角色描述和上传的图像，以制作个性化漫画。"
+        },
+        {
+          "heading": "信息处理操作",
+          "text": "我们接收并保存这些信息，用于准备订单，并将图像和角色描述传输给AI服务提供方，以生成插图。"
+        },
+        {
+          "heading": "照片的使用",
+          "text": "照片仅用于制作漫画，不会用于广告。生成完成后，原始照片将被删除。"
+        },
+        {
+          "heading": "撤回同意",
+          "text": "您可以发送邮件至taya.talks.studio{'@'}gmail.com撤回同意。如果生成已经开始，正在运行的处理可能会先完成，然后再删除相关文件。"
+        },
+        {
+          "heading": "同意记录",
+          "text": "PanelTale保存同意事实、时间和文本版本。该记录用于证明符合个人信息处理要求。"
+        }
+      ]
+    },
+    "delivery": {
+      "title": "配送与付款",
+      "sections": [
+        {
+          "heading": "莫斯科及莫斯科州",
+          "text": "莫斯科及莫斯科州居民可选择CDEK快递员送货上门或到最近的取货点（PVZ）。"
+        },
+        {
+          "heading": "独联体国家",
+          "text": "向独联体国家——白俄罗斯（BY）、哈萨克斯坦（KZ）、亚美尼亚（AM）、吉尔吉斯斯坦（KG）、乌兹别克斯坦（UZ）、阿塞拜疆（AZ）、塔吉克斯坦（TJ）、土库曼斯坦（TM）、摩尔多瓦（MD）——通过CDEK或俄罗斯邮政发货。两种格式均可用：印刷书和数字版。"
+        },
+        {
+          "heading": "世界其他地区",
+          "text": "全球其他国家仅提供漫画数字版。印刷品仅寄往俄罗斯、莫斯科/莫斯科州以及上述列出的独联体国家。"
+        },
+        {
+          "heading": "印刷费用",
+          "text": "印刷一本漫画书的费用为3000 ₽。数字版会保留在您的个人账户中。"
+        },
+        {
+          "heading": "配送费用",
+          "text": "配送按CDEK费率单独收费，不包含在书籍印刷价格中。"
+        },
+        {
+          "heading": "获取订单",
+          "text": "数字版在生成后可在个人账户中阅读。印刷书在生成和印刷完成后按所选方式寄出。"
+        }
+      ]
+    }
+  },
   "final": {
-    "title": "从场合开始，免费查看封面",
+    "title": "从场合开始，制作您的专属漫画。",
     "cta": "制作漫画",
     "imageAlt": "一本打开的漫画书在双手之间传递，画中的角色从书页中走出来"
   },
@@ -306,6 +440,135 @@
     "offer": "服务条款",
     "consent": "照片处理同意书",
     "privacy": "隐私政策",
+    "delivery": "配送与付款",
     "contact": "联系我们"
+  },
+  "account": {
+    "loginLabel": "登录账户",
+    "loginTitle": "邮箱登录",
+    "loginLead": "一次性链接将发送到您的邮箱，无需密码。",
+    "emailLabel": "邮箱",
+    "submit": "获取链接",
+    "loginError": "无法连接服务器，请重试。",
+    "sentTitle": "链接已发送",
+    "sentText": "如果该邮箱在系统中存在，邮件已在路上。链接24小时内有效，仅可使用一次。",
+    "backHome": "首页",
+    "verifyPending": "正在登录…",
+    "verifyFailed": "链接无效或已被使用。",
+    "retry": "重新获取链接",
+    "title": "个人中心",
+    "heroLabel": "作者中心",
+    "heroTitleBase": "个人",
+    "heroTitleAccent": "中心",
+    "ordersLabel": "我的漫画",
+    "comicsCount": "{count} 部漫画",
+    "comicsOne": "{count} 部漫画",
+    "comicsFew": "{count} 部漫画",
+    "comicsMany": "{count} 部漫画",
+    "email": "邮箱",
+    "logout": "退出登录",
+    "loading": "加载中…",
+    "emptyLabel": "这里还没有内容",
+    "emptyTitle": "你的漫画将显示在这里",
+    "create": "创建漫画",
+    "untitled": "未命名漫画",
+    "pages": "{count} 页",
+    "updated": "更新于",
+    "continueBtn": "继续",
+    "openBtn": "打开",
+    "openComic": "打开漫画",
+    "comicNumber": "漫画 NO. {number}",
+    "retryLoad": "重试",
+    "error": "数据加载失败，请重试。",
+    "statusDraft": "草稿",
+    "statusProgress": "进行中",
+    "statusPreviewQueued": "预览生成中",
+    "statusPreviewReady": "预览已就绪",
+    "statusPaymentPending": "等待付款",
+    "statusPaid": "已付款",
+    "statusGenerating": "生成中",
+    "statusReady": "已完成",
+    "statusSentToPrint": "进行中",
+    "statusPrinted": "进行中",
+    "statusShipped": "进行中",
+    "statusDelivered": "已完成",
+    "statusCancelled": "已取消",
+    "statusRefunded": "已退款",
+    "statusError": "失败",
+    "statusInterrupted": "已中断",
+    "detailParams": "参数",
+    "heroes": "角色",
+    "photos": "照片",
+    "story": "故事",
+    "storyEmpty": "尚未填写故事。",
+    "dedication": "献词",
+    "noName": "未命名",
+    "heroPhoto": "{name}的照片",
+    "generationNotStarted": "预览尚未创建",
+    "generationPending": "尚未生成。封面和第一页将在下一阶段显示。",
+    "generationInProgress": "正在生成插画",
+    "generationQueuedText": "封面和第一页正在生成。",
+    "generationCoverText": "封面已就绪，正在生成第一页。",
+    "generationPageText": "封面已就绪，第一页仍在生成。",
+    "generationPagesText": "正在生成漫画页面。",
+    "previewReady": "预览已就绪",
+    "previewReadyText": "封面和第一页已就绪，其余页面尚未创建。",
+    "generationReadyText": "全部漫画页面已就绪。",
+    "generationError": "生成失败",
+    "generationErrorText": "生成未能完成，订单数据已保存。",
+    "generationInterrupted": "生成已中断",
+    "generationInterruptedText": "已创建{count}页。错误已保存，需要单独运行才能继续。",
+    "rowNotes": {
+      "draft": "草稿已保存，可以继续",
+      "previewQueued": "封面和第一页正在生成",
+      "previewReady": "封面和第一页已就绪",
+      "progress": "订单正在处理中",
+      "ready": "全部漫画页面已就绪",
+      "error": "生成未完成，数据已保存"
+    },
+    "promoLabel": "你的数字漫画",
+    "promoTitle": "你的故事，逐页呈现",
+    "promoText": "由你的角色、故事和插画组成的电子漫画。",
+    "backToAccount": "全部漫画",
+    "notFound": "未找到漫画",
+    "pageNumber": "第 {number} 页",
+    "occasionLabel": "场合",
+    "styleLabel": "风格",
+    "formatLabel": "格式",
+    "pagesLabel": "页数",
+    "downloadPdf": "下载 PDF",
+    "reader": {
+      "openCover": "打开漫画阅读器",
+      "openTitle": "打开漫画阅读器",
+      "dialogLabel": "漫画阅读器",
+      "close": "关闭阅读器",
+      "prev": "上一页",
+      "next": "下一页",
+      "prevShort": "上一页",
+      "nextShort": "下一页",
+      "pageAlt": "第 {page} 页，共 {total} 页",
+      "coverAlt": "《{title}》封面",
+      "loading": "正在加载页面…",
+      "imageError": "页面加载失败。请关闭阅读器后重试。",
+      "empty": "这本漫画还没有页面。"
+    },
+    "edit": {
+      "edit": "编辑",
+      "save": "保存",
+      "cancel": "取消",
+      "saving": "保存中…",
+      "saved": "已保存",
+      "saveError": "保存失败。数据未丢失，请重试。",
+      "conflict": "订单已在别处更改。请刷新页面后重试。",
+      "notEditable": "此订单版本已无法编辑。",
+      "titleLabel": "漫画标题",
+      "heroName": "角色姓名",
+      "storyMeeting": "你们是怎么认识的？",
+      "storyLikes": "TA喜欢什么？",
+      "storyFunny": "趣事",
+      "scenesLabel": "关键场景",
+      "stalePreview": "内容已更改——预览需要更新",
+      "editHint": "可修改标题、角色姓名、照片和故事。风格和格式不可更改。"
+    }
   }
 }

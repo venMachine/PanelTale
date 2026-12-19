@@ -18,6 +18,8 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "apps/web/.nuxt/**",
+      "apps/web/.output/**",
     ],
   },
 ];
