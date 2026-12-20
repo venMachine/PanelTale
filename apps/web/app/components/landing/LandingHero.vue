@@ -75,9 +75,6 @@ const createPath = computed(() => email.value ? localePath("/account") : localeP
   font-weight: 500;
   letter-spacing: 0.035em;
 }
-.hero :deep(.lang) {
-  margin-left: auto;
-}
 .hero :deep(.nav a),
 .hero :deep(.lang a) {
   color: var(--paper);
@@ -202,14 +199,13 @@ const createPath = computed(() => email.value ? localePath("/account") : localeP
     animation: none;
   }
 }
-@media (max-width: 1023px) {
+@media (max-width: 1024px) {
   .hero :deep(.nav) {
     display: none;
   }
   .hero :deep(.logo) {
     position: static;
     left: auto;
-    margin-right: auto;
     transform: none;
   }
   .hero :deep(.lang) {

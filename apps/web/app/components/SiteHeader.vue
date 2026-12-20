@@ -218,6 +218,18 @@ onBeforeUnmount(() => {
     justify-content: center;
     min-width: 28px;
     min-height: 44px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 360px) {
+  .site-header__row {
+    gap: var(--s1);
+  }
+  .lang {
+    gap: var(--s1);
+  }
+  .lang a {
+    min-width: 20px;
   }
 }
 </style>

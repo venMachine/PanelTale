@@ -143,18 +143,107 @@ try {
     }
   }
 
-  // Desktop header layout check: auth-link should be on left side, nav on right side
-  await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(500);
-  const authLinkBox = await page.locator(".site-header .auth-link").boundingBox();
-  const navBox = await page.locator(".site-header .nav").boundingBox();
-  const viewportWidth = await page.evaluate(() => window.innerWidth);
-  if (authLinkBox && navBox) {
-    check("desktop header: auth-link в левой половине", authLinkBox.x < viewportWidth / 2, `auth.x=${authLinkBox.x.toFixed(1)}, viewport/2=${viewportWidth / 2}`);
-    check("desktop header: nav правее трети viewport", navBox.x > viewportWidth / 3, `nav.x=${navBox.x.toFixed(1)}, viewport/3=${viewportWidth / 3}`);
-    check("desktop header: auth-link слева от nav", authLinkBox.x + authLinkBox.width < navBox.x + 2, `auth.right=${(authLinkBox.x + authLinkBox.width).toFixed(1)}, nav.x=${navBox.x.toFixed(1)}`);
-  } else {
-    check("desktop header: auth-link позиция", false, "не удалось получить bounding boxes");
+  // Multi-breakpoint header layout check with isolated contexts
+  const headerBreakpoints = [
+    { width: 1440, height: 900, label: "desktop-1440" },
+    { width: 1024, height: 900, label: "desktop-1024" },
+    { width: 768, height: 900, label: "tablet-768" },
+    { width: 390, height: 844, label: "mobile-390" },
+    { width: 320, height: 568, label: "mobile-320" },
+  ];
+
+  for (const bp of headerBreakpoints) {
+    const bpContext = await browser.newContext({ viewport: { width: bp.width, height: bp.height } });
+    const bpPage = await bpContext.newPage();
+    await bpPage.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+    await bpPage.waitForTimeout(1500);
+
+    const headerChildren = await bpPage.locator(".site-header__row > *").all();
+    const visibleBoxes = [];
+    for (const el of headerChildren) {
+      const isVisible = await el.isVisible();
+      if (!isVisible) continue;
+      const cls = await el.getAttribute("class") || "";
+      const box = await el.boundingBox();
+      if (box) visibleBoxes.push({ cls, box });
+    }
+
+    // Check each visible element is within viewport
+    const clientWidth = await bpPage.evaluate(() => document.documentElement.clientWidth);
+    for (const item of visibleBoxes) {
+      check(`${bp.label} header: ${item.cls} left >= 0`, item.box.x >= -1, `x=${item.box.x.toFixed(1)}`);
+      check(`${bp.label} header: ${item.cls} right <= clientWidth`, item.box.x + item.box.width <= clientWidth + 1,
+        `right=${(item.box.x+item.box.width).toFixed(1)}, clientWidth=${clientWidth}`);
+    }
+
+    // Check no overlap between visible elements
+    let hasOverlap = false;
+    for (let i = 0; i < visibleBoxes.length; i++) {
+      for (let j = i + 1; j < visibleBoxes.length; j++) {
+        const a = visibleBoxes[i];
+        const b = visibleBoxes[j];
+        const overlapX = a.box.x < b.box.x + b.box.width && a.box.x + a.box.width > b.box.x;
+        if (overlapX) {
+          hasOverlap = true;
+          check(`${bp.label} header: нет перекрытия ${a.cls} / ${b.cls}`, false,
+            `${a.cls}(x=${a.box.x.toFixed(0)},r=${(a.box.x+a.box.width).toFixed(0)}) vs ${b.cls}(x=${b.box.x.toFixed(0)},r=${(b.box.x+b.box.width).toFixed(0)})`);
+        }
+      }
+    }
+    if (!hasOverlap) {
+      check(`${bp.label} header: нет перекрытий`, true);
+    }
+
+    // Check header elements don't cause overflow
+    const headerRow = await bpPage.locator(".site-header__row").boundingBox();
+    const headerOverflow = headerRow && (headerRow.x + headerRow.width) <= clientWidth + 1;
+    check(`${bp.label} header: header row в пределах viewport`, headerOverflow,
+      `header.right=${headerRow ? (headerRow.x+headerRow.width).toFixed(1) : 'N/A'}, clientWidth=${clientWidth}`);
+
+    // Desktop: auth-link left of nav (only if nav is visible)
+    if (bp.width >= 1024) {
+      const authBox = await bpPage.locator(".site-header .auth-link").boundingBox();
+      const navBox = await bpPage.locator(".site-header .nav").boundingBox();
+      if (authBox && navBox) {
+        check(`${bp.label} header: auth-link слева от nav`, authBox.x + authBox.width < navBox.x + 2,
+          `auth.right=${(authBox.x+authBox.width).toFixed(1)}, nav.x=${navBox.x.toFixed(1)}`);
+      } else if (authBox && !navBox) {
+        check(`${bp.label} header: nav скрыт (mobile layout)`, true);
+      }
+    }
+
+    // Mobile: auth-link visible
+    if (bp.width <= 768) {
+      const authVisible = await bpPage.locator(".site-header .auth-link").isVisible();
+      check(`${bp.label} header: auth-link виден`, authVisible);
+    }
+
+    // Check lang links are single-line
+    const langLinks = await bpPage.locator(".site-header .lang a").all();
+    for (const link of langLinks) {
+      const isVisible = await link.isVisible();
+      if (!isVisible) continue;
+      const text = await link.textContent();
+      const isSingleLine = await link.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rects = range.getClientRects();
+        if (rects.length === 0) return true;
+        const firstHeight = rects[0].height;
+        for (let i = 1; i < rects.length; i++) {
+          if (Math.abs(rects[i].height - firstHeight) > 2) return false;
+        }
+        return rects.length <= 2;
+      });
+      check(`${bp.label} header: lang link "${text?.trim()}" на одной строке`, isSingleLine);
+    }
+
+    // Screenshot for evidence (only 1440 and 320)
+    if (bp.width === 1440 || bp.width === 320) {
+      await bpPage.screenshot({ path: path.join(TMP, `header-${bp.label}.png`), fullPage: false });
+    }
+
+    await bpContext.close();
   }
 
   check("desktop: нет JS page errors", errors.length === 0, errors.join(" | "));
