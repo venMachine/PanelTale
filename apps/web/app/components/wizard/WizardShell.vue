@@ -577,9 +577,6 @@ useSeoMeta({ robots: "noindex, nofollow" });
     min-height: 64px;
     padding-inline: 20px;
   }
-  .wizard--world :deep(.auth-link) {
-    display: none;
-  }
   .steps,
   .wizard--world .steps {
     height: 56px;

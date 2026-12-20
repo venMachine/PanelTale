@@ -197,12 +197,9 @@ onBeforeUnmount(() => {
     border-top: 1px solid rgb(243 234 219 / 0.25);
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 430px) {
   .site-header__row {
     gap: var(--s3);
-  }
-  .auth-link {
-    display: none;
   }
   .mobile-menu__button {
     display: inline-flex;

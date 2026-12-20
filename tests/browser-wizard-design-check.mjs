@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL || "http://localhost:3000";
 const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
 const EMAIL = `wizard-design-${Date.now()}@example.com`;
 const TMP = path.resolve("tests/.tmp/figma-wizard");
@@ -40,14 +40,16 @@ const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 
 try {
-  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.goto(BASE, { waitUntil: "load" });
   await page.locator(".hero__actions a").first().click();
   await page.waitForURL(/login/, { timeout: 15000 });
+  await page.waitForLoadState("networkidle");
+  await page.waitForSelector("#login-email", { timeout: 10000 });
   await page.fill("#login-email", EMAIL);
   await page.locator("button[type=submit]").click();
   await page.waitForSelector("text=/письмо|отправили/i", { timeout: 15000 });
   const loginUrl = await lastLoginUrl(EMAIL);
-  await page.goto(loginUrl, { waitUntil: "networkidle" });
+  await page.goto(loginUrl, { waitUntil: "domcontentloaded" });
   await page.waitForURL(/account/, { timeout: 20000 });
   check("auth: пользователь вошёл", page.url().includes("/account"));
 
@@ -60,7 +62,7 @@ try {
   ];
 
   for (const step of steps) {
-    await page.goto(`${BASE}${step.path}`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE}${step.path}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(step.selector, { timeout: 15000 });
     await page.waitForTimeout(500);
 
@@ -121,6 +123,16 @@ try {
       const bookPageCount = await page.locator(".book-page").count();
       check(`desktop ${step.name}: одна .book-page`, bookPageCount === 1);
 
+      // Wait for images, fonts, and layout stabilization before measuring
+      await page.evaluate(async () => {
+        await Promise.all(Array.from(document.images).map((img) => img.complete || new Promise((resolve) => {
+          img.onload = img.onerror = resolve;
+        })));
+        await document.fonts.ready;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      await page.waitForTimeout(500);
+
       const bookPage = page.locator(".book-page");
       const bookBox = await bookPage.boundingBox();
       if (bookBox) {
@@ -135,7 +147,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   for (const step of steps) {
-    await page.goto(`${BASE}${step.path}`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE}${step.path}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(step.selector, { timeout: 15000 });
     await page.waitForTimeout(500);
 
@@ -153,6 +165,10 @@ try {
     check(`mobile ${step.name}: CTA/next виден`, ctaVisible);
 
     if (step.name === "occasion") {
+      const authLinkVisible = await page.locator(".auth-link").isVisible();
+      check(`mobile ${step.name}: .auth-link visible (auth user)`, authLinkVisible);
+      const authText = await page.locator(".auth-link").textContent();
+      check(`mobile ${step.name}: .auth-link text is "Кабинет"`, authText?.trim() === "Кабинет", `actual="${authText?.trim()}"`);
       const occasionStage = await page.locator(".occasion-stage").boundingBox();
       check(`mobile ${step.name}: occasion-stage width > 300`, occasionStage && occasionStage.width > 300, occasionStage ? `width=${occasionStage.width}` : "not found");
     }
@@ -178,7 +194,7 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const locale of ["en", "zh"]) {
-    await page.goto(`${BASE}/${locale}/create/occasion?${QUERY}`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE}/${locale}/create/occasion?${QUERY}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".occasion-selector", { timeout: 15000 });
     await page.waitForTimeout(500);
 
@@ -194,7 +210,7 @@ try {
     await page.screenshot({ path: path.join(TMP, `final-${locale}-occasion.png`), fullPage: true });
     check(`${locale} occasion: screenshot сохранён`, await fs.access(path.join(TMP, `final-${locale}-occasion.png`)).then(() => true, () => false));
 
-    await page.goto(`${BASE}/${locale}/preview?${QUERY}`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE}/${locale}/preview?${QUERY}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".book-spread", { timeout: 15000 });
     await page.waitForTimeout(500);
 
@@ -216,7 +232,7 @@ try {
   const reducedMotionErrors = [];
   reducedMotionPage.on("pageerror", (error) => reducedMotionErrors.push(error.message));
 
-  await reducedMotionPage.goto(`${BASE}/create/occasion?${QUERY}`, { waitUntil: "networkidle" });
+  await reducedMotionPage.goto(`${BASE}/create/occasion?${QUERY}`, { waitUntil: "domcontentloaded" });
   await reducedMotionPage.waitForSelector(".occasion-selector", { timeout: 15000 });
   await reducedMotionPage.waitForTimeout(500);
 
