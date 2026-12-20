@@ -3,7 +3,7 @@ import type { Flow2ImageProvider, Flow2ImageArtifact } from "./image-provider";
 import { FakeFlow2ImageProvider } from "./image-provider";
 import type { TextMode } from "./image-prompts";
 import { renderPageWithTypeset, storeRawPage } from "./render-page";
-import { runVlmQa, annotateSafeZones, type VlmReviewer, type VlmQaCostEntry } from "./vlm-qa";
+import { runVlmQa, annotateSafeZones, buildVlmPanelContext, type VlmReviewer, type VlmQaCostEntry } from "./vlm-qa";
 import { storage } from "../storage";
 import { createAdminEvent } from "../admin-events";
 
@@ -51,7 +51,7 @@ function getVlmMaxRetries(): number {
 
 function retryInstruction(issues: string[]): string {
   const details = issues.slice(0, 3).join("; ") || "quality checks failed";
-  return `Previous attempt failed: ${details}. Keep every safeZone free of faces, hands and important objects, use calm low-detail backgrounds there, and draw no text anywhere.`;
+  return `Previous attempt failed: ${details}. Fix ONLY the listed panel defects while preserving the exact panel grid (region) and keeping every safeZone free of faces, hands and important objects, use calm low-detail backgrounds there, and draw no text anywhere.`;
 }
 
 function rectsIntersect(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
@@ -117,7 +117,8 @@ export async function generateWithVlmAndTypeset(
 
     if (shouldRunVlm) {
       const annotatedRaw = await annotateSafeZones(raw.image, options.panels);
-      const stageA = await runVlmQa(annotatedRaw, "A", options.context ?? `Page ${options.pageNumber}`, {
+      const qaContext = buildVlmPanelContext(options.panels, options.context ?? `Page ${options.pageNumber}`);
+      const stageA = await runVlmQa(annotatedRaw, "A", qaContext, {
         reviewer: options.vlmReviewer,
         enabled: vlmEnabled(options),
         orderId: options.orderId,
@@ -172,7 +173,8 @@ export async function generateWithVlmAndTypeset(
     if (!renderResult.typesetApplied) {
       issues.push("typesetting failed after safeZone expansion");
     } else if (stageAPassed && shouldRunVlm) {
-      const stageB = await runVlmQa(renderResult.pageImage, "B", options.context ?? `Page ${options.pageNumber}`, {
+      const qaContext = buildVlmPanelContext(options.panels, options.context ?? `Page ${options.pageNumber}`);
+      const stageB = await runVlmQa(renderResult.pageImage, "B", qaContext, {
         reviewer: options.vlmReviewer,
         enabled: vlmEnabled(options),
         orderId: options.orderId,

@@ -16,9 +16,10 @@ let FakeYooKassaProvider: typeof import("../src/lib/flow2/yookassa").FakeYooKass
 let requireUserFn: typeof import("../src/lib/auth").requireUser;
 let requireDraftFn: typeof import("../src/lib/draft").requireDraft;
 
-const createdOrders: string[] = [];
 const createdUsers: string[] = [];
+const createdOrders: string[] = [];
 const createdPayments: string[] = [];
+const createdEventIds: string[] = [];
 
 function req(url: string, method: string, body?: unknown, headers: Record<string, string> = {}) {
   return new Request(`http://test.local${url}`, {
@@ -106,7 +107,7 @@ afterAll(async () => {
   for (const id of createdPayments) await db.payment.delete({ where: { id } }).catch(() => {});
   for (const id of createdOrders) await db.order.delete({ where: { id } }).catch(() => {});
   for (const id of createdUsers) await db.user.delete({ where: { id } }).catch(() => {});
-  await db.webhookEvent.deleteMany({ where: { id: { startsWith: "yookassa:" } } });
+  await db.webhookEvent.deleteMany({ where: { id: { in: createdEventIds.map((id) => `yookassa:${id}`) } } });
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
 });
@@ -289,10 +290,12 @@ describe("webhook", () => {
     provider.simulateSuccess(payment.externalId);
 
     let fulfilmentCalls = 0;
+    const eventId = `evt-ok-${Date.now()}`;
+    createdEventIds.push(eventId);
     const whRes = await handleWebhook(
       req("/api/payments/yookassa/webhook", "POST", {
         event: "payment.succeeded",
-        event_id: `evt-ok-${Date.now()}`,
+        event_id: eventId,
         object: { id: payment.externalId },
       }),
       {
@@ -335,6 +338,7 @@ describe("webhook", () => {
 
     let fulfilmentCalls = 0;
     const eventId = `evt-dedup-${Date.now()}`;
+    createdEventIds.push(eventId);
     const webhookBody = {
       event: "payment.succeeded",
       event_id: eventId,
@@ -374,6 +378,7 @@ describe("webhook", () => {
 
     let fulfilmentCalls = 0;
     const eventId = `evt-par-${Date.now()}`;
+    createdEventIds.push(eventId);
     const webhookBody = {
       event: "payment.succeeded",
       event_id: eventId,
@@ -388,6 +393,7 @@ describe("webhook", () => {
     ]);
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
+    expect(fulfilmentCalls).toBe(1);
 
     const events = await db.webhookEvent.findMany({ where: { id: `yookassa:${eventId}` } });
     expect(events).toHaveLength(1);
@@ -484,6 +490,7 @@ describe("webhook", () => {
 
     let shouldFail = true;
     const eventId = `evt-ful-${Date.now()}`;
+    createdEventIds.push(eventId);
     const webhookBody = {
       event: "payment.succeeded",
       event_id: eventId,

@@ -21,6 +21,7 @@ const createdOrders: string[] = [];
 const createdUsers: string[] = [];
 const createdPayments: string[] = [];
 const createdSessions: string[] = [];
+const createdExternalIds: string[] = [];
 
 function req(url: string, method: string, body?: unknown, headers: Record<string, string> = {}) {
   return new Request(`http://test.local${url}`, {
@@ -108,7 +109,9 @@ afterAll(async () => {
   for (const tokenHash of createdSessions) {
     await db.session.delete({ where: { tokenHash } }).catch(() => {});
   }
-  await db.webhookEvent.deleteMany({ where: { id: { startsWith: "yookassa:" } } });
+  await db.webhookEvent.deleteMany({
+    where: { id: { in: createdExternalIds.map((externalId) => `yookassa:fake-complete:${externalId}`) } },
+  });
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
 });
@@ -131,6 +134,8 @@ async function checkoutOrder() {
   expect(res.status).toBe(200);
   const body = await res.json() as { paymentId: string; confirmationUrl: string };
   createdPayments.push(body.paymentId);
+  const payment = await db.payment.findUniqueOrThrow({ where: { id: body.paymentId } });
+  createdExternalIds.push(payment.externalId);
   return { user, order, provider, paymentId: body.paymentId, confirmationUrl: body.confirmationUrl };
 }
 

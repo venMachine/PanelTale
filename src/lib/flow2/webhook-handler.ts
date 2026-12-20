@@ -66,27 +66,32 @@ export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): 
   const existingEvent = await d.db.webhookEvent.findUnique({ where: { id: webhookEventId } });
   if (existingEvent) return json({ ok: true }, 200);
 
-  if (payment.status !== "SUCCEEDED") {
-    await d.db.payment.update({ where: { id: payment.id }, data: { status: "SUCCEEDED", paidAt: new Date() } });
-  }
-
-  const order = await d.db.order.findUnique({ where: { id: payment.orderId } });
-  if (order && order.status !== "PAID") {
-    await d.db.order.update({ where: { id: order.id }, data: { status: "PAID", paidAt: new Date() } });
+  try {
+    await d.db.$transaction([
+      d.db.payment.update({
+        where: { id: payment.id },
+        data: { status: "SUCCEEDED", paidAt: new Date() },
+      }),
+      d.db.order.update({
+        where: { id: payment.orderId },
+        data: { status: "PAID", paidAt: new Date() },
+      }),
+      // Claim the event id before fulfilment so a parallel webhook
+      // cannot enqueue the paid generation twice.
+      d.db.webhookEvent.create({ data: { id: webhookEventId } }),
+    ]);
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2002") return json({ ok: true }, 200);
+    throw err;
   }
 
   try {
     await d.fulfilment(payment.orderId);
   } catch {
+    // Release the event claim so YooKassa's retry can run fulfilment again.
+    await d.db.webhookEvent.delete({ where: { id: webhookEventId } }).catch(() => {});
     return json({ error: "fulfilment failed" }, 500);
-  }
-
-  try {
-    await d.db.webhookEvent.create({ data: { id: webhookEventId } });
-  } catch (err: unknown) {
-    const code = (err as { code?: string })?.code;
-    if (code === "P2002") return json({ ok: true }, 200);
-    throw err;
   }
 
   return json({ ok: true }, 200);

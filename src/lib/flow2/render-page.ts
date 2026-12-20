@@ -102,30 +102,37 @@ export async function renderPageWithTypeset(
 
   const { rawKey: raw, image: normalizedRaw } = await storeRawPage(orderId, revision, pageNumber, rawImage);
 
-  let protectedPanels = panels;
+  const strictAreasByPanel: Record<string, PanelRect[]> = {};
   try {
     const faces = await detectFaces(normalizedRaw);
-    if (faces.length > 0) {
-      const pad = 0.004;
-      protectedPanels = panels.map((panel) => {
-        const inPanel = faces
-          .filter((face) => rectIntersects(face, panel.region))
-          .map((face) => ({
-            x: Math.max(0, face.x - pad),
-            y: Math.max(0, face.y - pad),
-            width: Math.min(1 - Math.max(0, face.x - pad), face.width + pad * 2),
-            height: Math.min(1 - Math.max(0, face.y - pad), face.height + pad * 2),
-          }));
-        if (inPanel.length === 0) return panel;
-        return { ...panel, criticalAreas: [...(panel.criticalAreas ?? []), ...inPanel] };
-      });
+    for (const panel of panels) {
+      const inPanel = faces
+        .filter((face) => {
+          const cx = face.x + face.width / 2;
+          const cy = face.y + face.height / 2;
+          return cx >= panel.region.x && cx <= panel.region.x + panel.region.width && cy >= panel.region.y && cy <= panel.region.y + panel.region.height;
+        })
+        .map((face) => {
+          const pad = 0.004;
+          const x1 = Math.max(face.x, panel.region.x) - pad;
+          const y1 = Math.max(face.y, panel.region.y) - pad;
+          const x2 = Math.min(face.x + face.width, panel.region.x + panel.region.width) + pad;
+          const y2 = Math.min(face.y + face.height, panel.region.y + panel.region.height) + pad;
+          return {
+            x: Math.max(0, x1),
+            y: Math.max(0, y1),
+            width: Math.min(1, x2) - Math.max(0, x1),
+            height: Math.min(1, y2) - Math.max(0, y1),
+          };
+        });
+      if (inPanel.length > 0) strictAreasByPanel[panel.panelId] = inPanel;
     }
   } catch {
     warnings.push("local face detection unavailable; using script criticalAreas only");
   }
 
   try {
-    const typeset = await typesetPageBuffer(normalizedRaw, protectedPanels, { locale, warnings });
+    const typeset = await typesetPageBuffer(normalizedRaw, panels, { locale, warnings, strictAreasByPanel });
     await storage().put(final, typeset, "image/png");
     return { rawKey: raw, renderKey: final, rawImage: normalizedRaw, pageImage: typeset, typesetApplied: true, warnings };
   } catch (err) {
@@ -134,8 +141,8 @@ export async function renderPageWithTypeset(
     warnings.push(`typesetting failed: ${err.message}`);
 
     try {
-      const expanded = expandSafeZonesIterative(protectedPanels);
-      const typeset = await typesetPageBuffer(normalizedRaw, expanded, { locale, warnings });
+      const expanded = expandSafeZonesIterative(panels);
+      const typeset = await typesetPageBuffer(normalizedRaw, expanded, { locale, warnings, strictAreasByPanel });
       await storage().put(final, typeset, "image/png");
       await createAdminEvent({
         orderId,

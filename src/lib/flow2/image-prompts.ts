@@ -46,7 +46,7 @@ function panelBlock(panel: PanelScript, textMode: TextMode): string {
     if (textMode === "art-only") {
       lines.push(`safeZone=${rectText(panel.safeZone)} — this area must be a calm, low-detail background without faces, hands, or important objects; it will be used later for text overlay`);
       if (panel.type === "dialogue") {
-        lines.push(`framing: use a medium or medium-close shot (not an extreme face close-up); keep all faces and hands fully inside the panel and outside the safeZone rectangle`);
+        lines.push(`framing: use a medium or medium-close shot (not an extreme face close-up); keep all faces and hands fully inside the panel and outside the safeZone rectangle; the speaking character must face the viewer (front or three-quarter view) with eyes, nose and mouth clearly visible — never show their back to the viewer or hide their face behind another character unless the visual explicitly requests a back view or silhouette`);
       }
     } else {
       lines.push(`safeZone=${rectText(panel.safeZone)} — render the exact text "${panel.text ?? ""}" by ${panel.speaker ?? "narrator"} inside this area`);
@@ -68,7 +68,7 @@ function comicCoverSuffix(): string {
 }
 
 function comicPageSuffix(): string {
-  return "Render a true multi-panel comic book page: crisp thin black panel borders separated by clean white gutters (4-8px), following the exact normalized panel regions. NEVER make a uniform slideshow of identical stacked rectangles: use varied panel widths and heights, a wide establishing shot, dynamic diagonal action with foreshortening, medium or medium-close reaction shots for dialogue (faces fully visible, not cropped or filling the whole frame), and a wide cinematic final panel. Cinematic lighting with deep shadows, neon/rim highlights, calm low-detail background areas reserved for speech balloons, shallow depth of field in backgrounds, expressive adult or teen facial anatomy (not flat children's-book clipart).";
+  return "Render a true multi-panel comic book page: crisp thin black panel borders separated by clean white gutters (4-8px), following the exact normalized panel regions. NEVER make a uniform slideshow of identical stacked rectangles: use varied panel widths and heights, a wide establishing shot, dynamic diagonal action with foreshortening, medium or medium-close reaction shots for dialogue (faces fully visible, not cropped or filling the whole frame), and a wide cinematic final panel. For any panel whose main subject is a character action or emotion, show that featured character facing the viewer (front or three-quarter view) with facial features clearly visible — never draw the featured character from behind or with their face buried in another character unless the visual explicitly asks for a back view or silhouette. Cinematic lighting with deep shadows, neon/rim highlights, calm low-detail background areas reserved for speech balloons, shallow depth of field in backgrounds, expressive adult or teen facial anatomy (not flat children's-book clipart).";
 }
 
 function inImageSuffix(locale: string): string {

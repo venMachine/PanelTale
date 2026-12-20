@@ -2,7 +2,21 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { chatJson, type ChatMessage } from "../aitunnel";
 import { createAdminEvent } from "../admin-events";
-import type { PanelRect } from "../generation/script";
+import type { PanelRect, PanelScript } from "../generation/script";
+
+/**
+ * Формирует контекст с планом панелей для VLM Stage A/B,
+ * чтобы проверка могла сверить позу, видимость лица и действие в каждом кадре.
+ */
+export function buildVlmPanelContext(panels: PanelScript[], baseContext: string): string {
+  const plan = panels
+    .map((p) => {
+      const r = p.region;
+      return `- ${p.panelId} [region x=${r.x}, y=${r.y}, w=${r.width}, h=${r.height}], type=${p.type}, speaker=${p.speaker ?? "none"}, shot=${p.shot}: ${p.visual}`;
+    })
+    .join("\n");
+  return `${baseContext}\n\nScript panel plan (verify each panel region against this plan):\n${plan}`;
+}
 
 /**
  * VLM QA — визуальная проверка сгенерированных страниц комикса.
@@ -98,8 +112,8 @@ function toBase64DataUri(buffer: Buffer): string {
 class AitunnelVlmReviewer implements VlmReviewer {
   async review(imageBase64: string, stage: VlmStage, context: string) {
     const systemPrompt = stage === "A"
-      ? "You are a visual QA reviewer for comic book artwork. Our QA tool has overlaid thin colored rectangles and small P1/P2 labels onto the image to mark where text will later be placed — those rectangles and P1/P2 labels are OUR debug overlays, NOT part of the artwork, so NEVER report them as unwanted text or drawing defects. Check ONLY two things: (1) whether the marked safeZone rectangles overlap character faces, and (2) whether the underlying artwork itself contains painted letters, words, speech bubbles, or watermarks drawn by the artist. Hands or background story objects (ropes, vehicles, props) near a safeZone are acceptable and must NOT cause a failure. Also in criticalAreas return bounding boxes (normalized 0..1 relative to the full image: x, y, width, height) of every character face inside or near any marked safeZone rectangle, so our typesetter can place speech balloons around them. Respond with JSON."
-      : "You are a visual QA reviewer for a finished comic book page with typeset text. Check readability of text, whether any content is cropped/cut off, and whether character faces are clear and not obscured. Respond with JSON.";
+      ? "You are a visual QA reviewer for comic book artwork. Our QA tool has overlaid thin colored rectangles and small P1/P2 labels onto the image to mark where text will later be placed — those rectangles and P1/P2 labels are OUR debug overlays, NOT part of the artwork, so NEVER report them as unwanted text or drawing defects. Check three things: (1) whether the marked safeZone rectangles overlap character faces, (2) whether the underlying artwork itself contains painted letters, words, speech bubbles, or watermarks drawn by the artist, and (3) whether each panel region matches the Script panel plan from the user context. For (3), verify that the described action and featured character are actually drawn in that region, and that in medium/medium-close/dialogue panels the featured or speaking character is NOT facing away from the viewer (back view) and their face (eyes, nose, mouth) is NOT hidden behind another character, their own shoulder, or hair — unless the plan explicitly requests a back view or silhouette. Do NOT fail extreme wide establishing/final panels solely because background or balcony figures are tiny silhouettes. Hands or background story objects (ropes, vehicles, props) near a safeZone are acceptable and must NOT cause a failure. When reporting an issue, always prefix it with the exact panelId (e.g. \"p1-5: girl facing away from viewer, face hidden behind robot; redraw her in three-quarter view with face clearly visible\"). Also in criticalAreas return bounding boxes (normalized 0..1 relative to the full image: x, y, width, height) of every character face inside or near any marked safeZone rectangle, so our typesetter can place speech balloons around them. Respond with JSON."
+      : "You are a visual QA reviewer for a finished comic book page with typeset text. Check readability of text, whether any content is cropped/cut off, whether text or balloons stay inside their own panels and overlap faces, and whether featured characters match the panel plan (not facing away with hidden faces in medium/dialogue shots). Prefix every issue with the panelId if known. Respond with JSON.";
 
     const format = stage === "A"
       ? '{"pass": boolean, "issues": string[], "reason": string, "criticalAreas": [{"x": number, "y": number, "width": number, "height": number}]}'

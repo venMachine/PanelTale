@@ -42,6 +42,7 @@ export function layoutVectorText(options: {
   lineHeightRatio?: number;
   letterSpacing?: number;
   wrap?: "word" | "char";
+  balance?: boolean;
 }): VectorLayout {
   const font = loadVectorFont(options.fontFile);
   const {
@@ -57,6 +58,7 @@ export function layoutVectorText(options: {
 
   const rawLines = options.text.split(/\r?\n/);
   const lines: string[] = [];
+  const spaceW = measureVectorLine(font, " ", fontSize, letterSpacing);
   for (const rawLine of rawLines) {
     const units = wrap === "char" ? Array.from(rawLine.trim()) : rawLine.trim().split(/\s+/).filter(Boolean);
     if (!units.length) {
@@ -74,6 +76,45 @@ export function layoutVectorText(options: {
       }
     }
     lines.push(current);
+
+    if (options.balance && wrap === "word" && lines.length >= 2 && units.length <= 40) {
+      const n = units.length;
+      const wordW = units.map((u) => measureVectorLine(font, u, fontSize, letterSpacing));
+      const lineCount = lines.length;
+      const lineWidth = (start: number, end: number) => {
+        let sum = spaceW * Math.max(0, end - start - 1);
+        for (let k = start; k < end; k += 1) sum += wordW[k]!;
+        return sum;
+      };
+      const dp = Array.from({ length: n + 1 }, () => Array<number>(lineCount + 1).fill(Infinity));
+      const prev = Array.from({ length: n + 1 }, () => Array<number>(lineCount + 1).fill(-1));
+      dp[0]![0] = 0;
+      for (let end = 1; end <= n; end += 1) {
+        for (let k = 1; k <= lineCount; k += 1) {
+          for (let start = k - 1; start < end; start += 1) {
+            if (start === 0 && k > 1) continue;
+            const w = lineWidth(start, end);
+            if (w > maxWidth) continue;
+            const cost = dp[start]![k - 1]! + w * w;
+            if (cost < dp[end]![k]!) {
+              dp[end]![k] = cost;
+              prev[end]![k] = start;
+            }
+          }
+        }
+      }
+      if (Number.isFinite(dp[n]![lineCount])) {
+        const balanced: string[] = [];
+        let end = n;
+        for (let k = lineCount; k >= 1; k -= 1) {
+          const start = prev[end]![k]!;
+          balanced.unshift(units.slice(start, end).join(" "));
+          end = start;
+        }
+        const insertAt = lines.length - lineCount;
+        lines.splice(insertAt, lineCount, ...balanced);
+      }
+    }
   }
 
   let minX = Infinity;
