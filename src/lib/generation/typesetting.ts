@@ -5,6 +5,8 @@ import { storage } from "../storage";
 import { parseComicScript, type PanelScript, type PanelRect, type ComicScript } from "./script";
 import { productionProfileFromRevision } from "./profile";
 import { buildVectorMastheadLine, layoutVectorText, loadVectorFont, measureVectorLine } from "./vector-text";
+import { buildCoverFrameSvg, buildStyledCoverMasthead } from "./cover-typography";
+import { detectPanelFaceAreas } from "../flow2/face-detection";
 
 export type Rect = PanelRect;
 export class TypesettingError extends Error {
@@ -12,7 +14,7 @@ export class TypesettingError extends Error {
 }
 const FONT_FILES = {
   latin: path.resolve("src/assets/fonts/NotoSans-Variable.ttf"),
-  cjk: path.resolve(process.env.COMIC_CJK_FONT_FILE || "src/assets/fonts/NotoSansSC-Variable.ttf"),
+  cjk: path.resolve(process.env.COMIC_CJK_FONT_FILE || "src/assets/fonts/ZCOOLKuaiLe-Regular.ttf"),
   comic: path.resolve(process.env.COMIC_BODY_FONT_FILE || "src/assets/fonts/RussoOne-Regular.ttf"),
   display: path.resolve(process.env.COMIC_DISPLAY_FONT_FILE || "src/assets/fonts/RussoOne-Regular.ttf"),
 };
@@ -73,6 +75,12 @@ function fontFor(locale: string, role: "display" | "body" = "body") {
 
 function intersects(a: Rect, b: Rect) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function intersectionArea(a: Rect, b: Rect): number {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
 }
 
 function insetRect(area: Rect, ratio = 0.22): Rect {
@@ -281,7 +289,7 @@ function buildDialogueOverlay(
   const dx = target.x - cx;
   const dy = target.y - cy;
   const dist = Math.hypot(dx, dy) || 1;
-  const baseLen = Math.max(30, Math.min(46, rect.width * 0.2));
+  const baseLen = Math.max(22, Math.min(32, rect.width * 0.15));
   const exponent = bubbleExponent(rect.height);
   const splineExp = 2 / exponent;
   const pointAt = (t: number, inset = 0) => {
@@ -309,18 +317,20 @@ function buildDialogueOverlay(
     `<filter id="bs" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="2.2"/></filter>` +
     `</defs>`;
 
-  for (const tailLen of [Math.min(38, dist * 0.32), 24, 14, 9]) {
-    if (tailLen < 7) continue;
+  const maxTailLen = Math.max(14, Math.round(Math.hypot(region.width, region.height) * 0.12));
+  const firstTailLen = Math.min(28, maxTailLen, dist * 0.22);
+  for (const tailLen of [firstTailLen, Math.min(18, firstTailLen * 0.8), 12, 8]) {
+    if (tailLen < 6) continue;
     const tip = {
       x: Math.round(Math.max(region.x + 4, Math.min(region.x + region.width - 4, cx + (dx / dist) * (reach + tailLen)))),
       y: Math.round(Math.max(region.y + 4, Math.min(region.y + region.height - 4, cy + (dy / dist) * (reach + tailLen)))),
     };
     const theta = Math.atan2(tip.y - cy, tip.x - cx);
-    const spread = Math.min(0.26, Math.atan2(baseLen / 2, Math.max(rx, ry)) + 0.06);
+    const spread = Math.min(0.16, Math.atan2(baseLen / 2, Math.max(rx, ry)) + 0.02);
     const p1 = pointAt(theta - spread);
     const p2 = pointAt(theta + spread);
-    const c1 = { x: p1.x + (tip.x - p1.x) * 0.32, y: p1.y + (tip.y - p1.y) * 0.32 };
-    const c2 = { x: p2.x + (tip.x - p2.x) * 0.45, y: p2.y + (tip.y - p2.y) * 0.45 };
+    const c1 = { x: p1.x + (tip.x - p1.x) * 0.22, y: p1.y + (tip.y - p1.y) * 0.22 };
+    const c2 = { x: p2.x + (tip.x - p2.x) * 0.32, y: p2.y + (tip.y - p2.y) * 0.32 };
 
     const minX = Math.floor(Math.min(rect.x, tip.x)) - pad;
     const minY = Math.floor(Math.min(rect.y, tip.y)) - pad;
@@ -424,20 +434,29 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
         throw blockError instanceof Error ? blockError : new TypesettingError(`Text does not fit safeZone at ${panel.panelId}`);
       }
 
-      const findPlacement = async (obstacles: Rect[]) => {
+      type PlacementCandidate = { rect: Rect; block: (typeof blocks)[number]; score: number; faceOverlap: number; scriptOverlap: number; globalOverlap: number };
+      const regionArea = Math.max(1, region.width * region.height);
+      const regionDiag = Math.hypot(region.width, region.height);
+      const isNarrowPanel = region.width < width * 0.56;
+      const findPlacement = (obstacles: Rect[], enforceSizeCap: boolean): PlacementCandidate | null => {
+        let best: PlacementCandidate | null = null;
+        const margin = Math.max(10, Math.round(Math.min(width, height) * 0.009));
+        const maxW = Math.min(region.width - margin * 2, enforceSizeCap ? Math.floor(region.width * (isNarrowPanel ? 0.74 : 0.72)) : region.width - margin * 2);
+        const maxH = Math.min(region.height - margin * 2, enforceSizeCap ? Math.floor(region.height * 0.42) : region.height - margin * 2);
+
         for (const block of blocks) {
           const contentW = block.blockWidth - block.padding * 2;
           const contentH = block.blockHeight - block.padding * 2;
+          if (contentW > maxW - 4 || contentH > maxH - 4) continue;
 
           for (const factor of [1, 0.92, 0.84, 0.76, 0.68, 0.58, 0.48, 0.4]) {
-            const margin = Math.max(10, Math.round(Math.min(width, height) * 0.009));
             const fitted = growBubbleToClearLines(
-              Math.min(region.width - margin * 2, Math.max(contentW + 48, Math.ceil((contentW * 1.55 + 12) * factor))),
-              Math.min(region.height - margin * 2, Math.max(contentH + 40, Math.ceil((contentH * 1.55 + 10) * factor))),
+              Math.min(maxW, Math.max(contentW + 48, Math.ceil((contentW * 1.55 + 12) * factor))),
+              Math.min(maxH, Math.max(contentH + 40, Math.ceil((contentH * 1.55 + 10) * factor))),
               block.lineWidths,
               block.fontSize,
-              region.width - margin * 2,
-              region.height - margin * 2,
+              maxW,
+              maxH,
             );
             if (!fitted) continue;
             const { width: ovalW, height: ovalH } = fitted;
@@ -453,40 +472,48 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
               { x: zone.x, y: zone.y + zone.height - ovalH },
               { x: zone.x + zone.width - ovalW, y: zone.y + zone.height - ovalH },
             ];
-            const gridCandidates: Array<{ x: number; y: number; dist: number }> = [];
-            for (const ax of [0, 0.25, 0.5, 0.75, 1].map((t) => minX + t * (maxX - minX))) {
-              for (const ay of [0, 0.25, 0.5, 0.75, 1].map((t) => minY + t * (maxY - minY))) {
-                const cx = ax + ovalW / 2;
-                const cy = ay + ovalH / 2;
-                gridCandidates.push({ x: Math.round(ax), y: Math.round(ay), dist: Math.hypot(cx - zoneCenterX, cy - zoneCenterY) });
+            const gridCandidates: Array<{ x: number; y: number }> = [];
+            for (let gx = 0; gx <= 10; gx += 1) {
+              for (let gy = 0; gy <= 10; gy += 1) {
+                gridCandidates.push({ x: Math.round(minX + (gx / 10) * (maxX - minX)), y: Math.round(minY + (gy / 10) * (maxY - minY)) });
               }
             }
-            gridCandidates.sort((a, b) => a.dist - b.dist);
             const candidates = [...zoneCandidates, ...gridCandidates];
             for (const c of candidates) {
               const ovalX = Math.max(minX, Math.min(c.x, maxX));
               const ovalY = Math.max(minY, Math.min(c.y, maxY));
               const candidate = { x: ovalX, y: ovalY, width: ovalW, height: ovalH };
               if (candidate.width < contentW + 4 || candidate.height < contentH + 4) continue;
-              if (!obstacles.some((area) => intersects(candidate, area)) && !placedRects.some((area) => intersects(candidate, area))) {
-                return { rect: candidate, block };
-              }
+              if (obstacles.some((area) => intersects(candidate, area)) || placedRects.some((area) => intersects(candidate, area))) continue;
+
+              const faceOverlap = strictFaces.reduce((sum, face) => sum + intersectionArea(candidate, face), 0);
+              const scriptOverlap = scriptCritical.reduce((sum, area) => sum + intersectionArea(candidate, area), 0);
+              const globalOverlap = globalCriticalAreas.reduce((sum, area) => sum + intersectionArea(candidate, area), 0);
+              const cx = candidate.x + candidate.width / 2;
+              const cy = candidate.y + candidate.height / 2;
+              const distRatio = Math.hypot(cx - zoneCenterX, cy - zoneCenterY) / regionDiag;
+              const sizeRatio = (candidate.width * candidate.height) / regionArea;
+              const fontPenalty = Math.max(0, (22 - block.fontSize) / 22) * 1.4;
+              const score =
+                (faceOverlap > 0 ? 1000 + (faceOverlap / regionArea) * 1000 : 0) +
+                (scriptOverlap / regionArea) * 14 +
+                (globalOverlap / regionArea) * 8 +
+                sizeRatio * 2.2 +
+                fontPenalty +
+                distRatio * 1.2;
+              if (!best || score < best.score) best = { rect: candidate, block, score, faceOverlap, scriptOverlap, globalOverlap };
             }
           }
         }
-        return null;
+        return best;
       };
 
-      let placement = await findPlacement(criticalAreas);
-      if (!placement) {
-        const softened = [...globalCriticalAreas, ...strictFaces, ...scriptCritical.map((area) => area.width * area.height < region.width * region.height * 0.7 ? insetRect(area, 0.35) : area)];
-        placement = await findPlacement(softened);
-      }
-      if (!placement) {
-        options.warnings?.push(`best-effort dialogue placement at ${panel.panelId}`);
-        placement = await findPlacement(strictFaces);
-      }
+      let placement = findPlacement([], true);
+      if (!placement) placement = findPlacement([], false);
       if (!placement) throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
+      if (placement.scriptOverlap > 0 || placement.faceOverlap > 0 || placement.globalOverlap > 0) {
+        options.warnings?.push(`best-effort dialogue placement at ${panel.panelId}`);
+      }
       const block = placement.block;
       const chosenRect = placement.rect;
       const ovalX = chosenRect.x;
@@ -527,6 +554,85 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
       continue;
     }
 
+    if (isCoverTitle) {
+      const topY = Math.max(region.y + 4, Math.round(height * 0.014));
+      const upperBlockers = criticalAreas
+        .filter((area) => area.y < region.y + region.height * 0.42 && area.x < region.x + region.width * 0.85 && area.x + area.width > region.x + region.width * 0.15)
+        .sort((a, b) => a.y - b.y);
+      const ceilingY = upperBlockers.length > 0 ? upperBlockers[0]!.y : region.y + Math.round(region.height * 0.22);
+      const availableHeight = ceilingY - topY - Math.round(height * 0.008);
+      const softened = options.criticalAreas ?? [];
+
+      if (availableHeight >= height * 0.04) {
+        const rawTitle = panel.text.trim();
+        const colonIdx = rawTitle.indexOf(":");
+        const mastheadLines = colonIdx > 0 && colonIdx < rawTitle.length - 1
+          ? [rawTitle.slice(0, colonIdx).trim(), rawTitle.slice(colonIdx + 1).trim()]
+          : [rawTitle];
+        const styled = buildStyledCoverMasthead({
+          lines: mastheadLines,
+          width,
+          height,
+          centerX: region.x + region.width / 2,
+          topY,
+          maxWidth: region.width * 0.88,
+          maxHeight: availableHeight * 0.92,
+          locale: options.locale ?? "ru",
+          criticalAreas: softened,
+        });
+        const styledRect = styled ? pixelRect(styled.box, width, height) : null;
+        if (styled && styledRect && !placedRects.some((area) => intersects(styledRect, area))) {
+          composites.push({ input: Buffer.from(styled.svg), left: 0, top: 0 });
+          const frameSvg = buildCoverFrameSvg({ width, height, criticalAreas: softened });
+          if (frameSvg) composites.push({ input: Buffer.from(frameSvg), left: 0, top: 0 });
+          placedRects.push(styledRect);
+          options.warnings?.push(`cover masthead auto-typeset: font=${styled.fontId}, size=${styled.fontSize}px`);
+          continue;
+        }
+      }
+
+      const fallbackFrameSvg = buildCoverFrameSvg({ width, height, criticalAreas: softened });
+      if (fallbackFrameSvg) composites.push({ input: Buffer.from(fallbackFrameSvg), left: 0, top: 0 });
+
+      const masthead = await buildComicMasthead(panel.text, options.locale ?? "ru", width);
+      if (masthead) {
+        const mm = await sharp(masthead).metadata();
+        const mw = mm.width ?? width;
+        const mh = mm.height ?? Math.round(height * 0.16);
+        const baseTop = Math.max(10, Math.min(zone.y, Math.round(height * 0.035)));
+        const minTop = Math.max(region.y + 4, Math.round(height * 0.02));
+        const maxTop = region.y + Math.round(region.height * 0.25);
+        const step = Math.max(4, Math.round(height * 0.008));
+        const tops = [baseTop];
+        for (let top = minTop; top <= maxTop; top += step) tops.push(top);
+        const softened = criticalAreas.map((area) => area.width * area.height < region.width * region.height * 0.7 ? insetRect(area, 0.22) : area);
+
+        let placed = false;
+        for (const scaleFactor of [1, 0.88, 0.76, 0.65]) {
+          const mwScaled = Math.round(mw * scaleFactor);
+          const mhScaled = Math.round(mh * scaleFactor);
+          const left = Math.max(8, Math.round((width - mwScaled) / 2));
+          for (const top of tops) {
+            if (top < minTop || top + mhScaled > region.y + region.height - 4) continue;
+            const candidate = { x: left, y: top, width: mwScaled, height: mhScaled };
+            if (softened.some((area) => intersects(candidate, area)) || placedRects.some((area) => intersects(candidate, area))) continue;
+            const input = scaleFactor === 1 ? masthead : await sharp(masthead).resize(mwScaled, mhScaled).png().toBuffer();
+            composites.push({ input, left, top });
+            placedRects.push(candidate);
+            if (scaleFactor !== 1 || Math.abs(top - baseTop) > step) {
+              options.warnings?.push(`cover masthead repositioned at ${panel.panelId}`);
+            }
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
+        if (!placed) {
+          throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
+        }
+        continue;
+      }
+    }
     const block = await textBlock(panel, zone, width, height, options.locale ?? "ru", foreground);
     const rect = {
       x: Math.max(region.x + 4, zone.x),
@@ -545,19 +651,7 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
     const background = panel.pageNumber === 0 && !isDialogue ? "#141a30" : isCaption ? "#f4c542" : "#f6e7b4";
     const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
     const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
-    if (isCoverTitle) {
-      const masthead = await buildComicMasthead(panel.text, options.locale ?? "ru", width);
-      if (masthead) {
-        const mm = await sharp(masthead).metadata();
-        const mw = mm.width ?? width;
-        const mh = mm.height ?? Math.round(height * 0.16);
-        const left = Math.max(8, Math.round((width - mw) / 2));
-        const top = Math.max(10, Math.min(zone.y, Math.round(height * 0.035)));
-        composites.push({ input: masthead, left, top });
-        placedRects.push({ x: left, y: top, width: mw, height: mh });
-        continue;
-      }
-    } else if (isCaption) {
+    if (isCaption) {
       const captionPalette = scenePalette(await sampleLighting(source, rect, width, height));
       const capSeed = hashSeed(`${panel.panelId}-caption`);
       const tilt = ((seededUnit(capSeed, 7) - 0.5) * 1.6).toFixed(2);
@@ -601,6 +695,14 @@ export function typesetKeyFor(orderId: string, revision: number, pageNumber: num
   return `orders/${orderId}/typesetting/r${revision}/page-${pageNumber}.png`;
 }
 
+async function detectStrictAreasSafe(raw: Buffer, panels: PanelScript[]): Promise<Record<string, Rect[]>> {
+  try {
+    return await detectPanelFaceAreas(raw, panels);
+  } catch {
+    return {};
+  }
+}
+
 export async function typesetComicRevision(orderId: string, revision: number) {
   const [revisionRow, pages] = await Promise.all([
     db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } }),
@@ -614,7 +716,7 @@ export async function typesetComicRevision(orderId: string, revision: number) {
     const raw = await storage().get(page.renderKey!);
     if (!raw) throw new Error(`Missing raw page ${page.number}`);
     const panels = page.number === 0 ? script.cover.panels : script.pages[page.number - 1]?.panels ?? [];
-    const output = await typesetPageBuffer(raw, panels, { locale: script.locale });
+    const output = await typesetPageBuffer(raw, panels, { locale: script.locale, strictAreasByPanel: await detectStrictAreasSafe(raw, panels) });
     const key = typesetKeyFor(orderId, revision, page.number);
     await storage().put(key, output, "image/png");
     keys.push(key);
@@ -642,7 +744,7 @@ export async function typesetPreviewOrder(orderId: string, revision: number) {
     const raw = await storage().get(page.renderKey!);
     if (!raw) throw new Error(`Missing preview page ${page.number}`);
     const panels = page.number === 0 ? script.cover.panels : script.pages[0]?.panels ?? [];
-    const output = await typesetPageBuffer(raw, panels, { locale: script.locale });
+    const output = await typesetPageBuffer(raw, panels, { locale: script.locale, strictAreasByPanel: await detectStrictAreasSafe(raw, panels) });
     const key = typesetKeyFor(orderId, revision, page.number);
     await storage().put(key, output, "image/png");
     keys.push(key);

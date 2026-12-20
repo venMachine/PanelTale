@@ -18,6 +18,8 @@ export interface Flow2ImageArtifact {
   requestId: string | null;
 }
 
+export type Flow2ImageQuality = "low" | "medium" | "high";
+
 export interface Flow2ImageGenerateInput {
   prompt: string;
   modelId: string;
@@ -25,6 +27,7 @@ export interface Flow2ImageGenerateInput {
   aspectRatio: string;
   pageNumber?: number;
   references?: Buffer[];
+  quality?: Flow2ImageQuality;
 }
 
 export interface Flow2ImageProvider {
@@ -34,8 +37,9 @@ export interface Flow2ImageProvider {
 
 export class AitunnelFlow2ImageProvider implements Flow2ImageProvider {
   readonly modelId: string;
+  private readonly defaultQuality: Flow2ImageQuality | undefined;
 
-  constructor(modelId: string, options: { explicitStart?: boolean } = {}) {
+  constructor(modelId: string, options: { explicitStart?: boolean; quality?: Flow2ImageQuality } = {}) {
     if (!options.explicitStart) {
       throw new AITunnelError("Explicit server start required", 0, "explicit_start_required", undefined, false);
     }
@@ -43,15 +47,19 @@ export class AitunnelFlow2ImageProvider implements Flow2ImageProvider {
       throw new AITunnelError("AITUNNEL_LIVE is not set", 0, "live_disabled", undefined, false);
     }
     this.modelId = modelId;
+    // Массовые страницы flux-3-* генерируем в экономичном low, для обложки можно задать high.
+    this.defaultQuality = options.quality ?? (modelId.startsWith("flux-") ? "low" : undefined);
   }
 
   async generate(input: Flow2ImageGenerateInput): Promise<Flow2ImageArtifact> {
+    const quality = input.quality ?? this.defaultQuality;
     const result = await generateImageOnce({
       prompt: input.prompt,
       model: input.modelId,
       resolution: input.resolution,
       aspectRatio: input.aspectRatio,
       references: input.references?.length ? input.references : undefined,
+      extra: quality ? { quality } : undefined,
     });
     if (!sniffImage(result.data)) {
       throw new AITunnelError("Response is not a valid image", 200, "invalid_image", result.requestId, false);
@@ -113,7 +121,7 @@ export class FakeFlow2ImageProvider implements Flow2ImageProvider {
   }
 }
 
-export const FLOW2_IMAGE_MODELS = ["gpt-image-2.6-sunburst", "flux-3-image", "flux-3-1-image"] as const;
+export const FLOW2_IMAGE_MODELS = ["flux-3-1-image", "gpt-image-2.6-sunburst", "flux-3-image"] as const;
 export type Flow2ImageModelId = (typeof FLOW2_IMAGE_MODELS)[number];
 
 export async function checkFlow2ImageAvailability(modelId: Flow2ImageModelId) {
@@ -147,7 +155,7 @@ export async function loadFlow2ImageReferences(order: { characters: Array<{ phot
   return references;
 }
 
-export function createFlow2ImageProviders(options: { explicitStart?: boolean } = {}): Flow2ImageProvider[] {
+export function createFlow2ImageProviders(options: { explicitStart?: boolean; quality?: Flow2ImageQuality } = {}): Flow2ImageProvider[] {
   if (process.env.GENERATION_PROVIDER === "aitunnel") {
     return FLOW2_IMAGE_MODELS.map((modelId) => new AitunnelFlow2ImageProvider(modelId, options));
   }

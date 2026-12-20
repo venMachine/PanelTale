@@ -1,20 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { AitunnelFlow2ImageProvider } from "../src/lib/flow2/image-provider";
-import { buildFlow2PagePrompt } from "../src/lib/flow2/image-prompts";
-import { generateWithVlmAndTypeset } from "../src/lib/flow2/generate-with-vlm";
+import { getPagePanels } from "../src/lib/flow2/render-page";
+import { typesetPageBuffer } from "../src/lib/generation/typesetting";
 import { parseComicScript } from "../src/lib/generation/script";
 
-const orderId = "test-aurora-metro-typeset";
+const orderId = process.env.ORDER_ID || "test-aurora-cover-v3";
 const revision = 1;
-const modelId = process.env.MODEL_ID || "gpt-image-2.6-sunburst";
-const outDir = path.join(process.cwd(), ".data", "storage", "test-aurora-metro");
+const modelId = process.env.MODEL_ID || "flux-3-1-image";
+const outDir = path.join(process.cwd(), ".data", "storage", orderId);
 
 async function main() {
-  if (process.env.AITUNNEL_LIVE !== "1") {
-    throw new Error("AITUNNEL_LIVE=1 is required");
-  }
 
   const script = parseComicScript({
     title: "Аврора: Последний поезд",
@@ -233,69 +229,20 @@ async function main() {
       },
     ],
   });
-  const page = script.pages[0]!;
-  const prompt = buildFlow2PagePrompt({
-    script,
-    pageNumber: 1,
-    styleId: "modern-superhero",
-    textMode: "art-only",
+  const meta = await sharp(path.join(outDir, "raw.png")).metadata();
+  const panels = getPagePanels(script, 0);
+  const raw = await fs.readFile(path.join(outDir, "raw.png"));
+  const { detectFaces } = await import("../src/lib/flow2/face-detection");
+  const faces = await detectFaces(raw);
+  const warnings: string[] = [];
+  const rendered = await typesetPageBuffer(raw, panels, {
+    locale: "ru",
+    strictAreasByPanel: { "cover-1": faces.map((f) => ({ x: f.x, y: f.y, width: f.width, height: f.height })) },
+    warnings,
   });
-
-  const provider = new AitunnelFlow2ImageProvider(modelId, { explicitStart: true });
-  const started = Date.now();
-  const result = await generateWithVlmAndTypeset({
-    provider,
-    modelId,
-    prompt,
-    resolution: "2K",
-    aspectRatio: "2:3",
-    pageNumber: 1,
-    references: [],
-    panels: page.panels,
-    script,
-    orderId,
-    revision,
-    textMode: "art-only",
-    maxRetries: 1,
-    context: `Page 1/1, style=modern-superhero, test=${orderId}`,
-  });
-
-  await fs.mkdir(outDir, { recursive: true });
-  const rawMeta = await sharp(result.artifact.image).metadata();
-  await fs.writeFile(path.join(outDir, "raw.png"), result.artifact.image);
-  await fs.writeFile(path.join(outDir, "page.png"), result.renderResult.pageImage);
-
-  const cropFiles: string[] = [];
-  for (const panel of page.panels) {
-    const left = Math.round(panel.region.x * (rawMeta.width ?? 1024));
-    const top = Math.round(panel.region.y * (rawMeta.height ?? 1536));
-    const width = Math.round(panel.region.width * (rawMeta.width ?? 1024));
-    const height = Math.round(panel.region.height * (rawMeta.height ?? 1536));
-    const fileName = `crop-${panel.panelNumber}.png`;
-    await sharp(result.renderResult.pageImage)
-      .extract({ left, top, width, height })
-      .png()
-      .toFile(path.join(outDir, fileName));
-    cropFiles.push(fileName);
-  }
-
-  const summary = {
-    elapsedSec: Math.round((Date.now() - started) / 1000),
-    modelId,
-    costRub: result.artifact.costRub,
-    retryCount: result.retryCount,
-    warnings: result.warnings,
-    vlmCosts: result.vlmCosts,
-    totalVlmCostRub: Number(result.vlmCosts.reduce((sum, item) => sum + (item.costRub ?? 0), 0).toFixed(2)),
-    rawKey: result.renderResult.rawKey,
-    renderKey: result.renderResult.renderKey,
-    outDir,
-    cropFiles,
-  };
-  console.log(`RESULT_JSON=${JSON.stringify(summary)}`);
+  const outFile = path.join(outDir, "cover-typo-v4.png");
+  await fs.writeFile(outFile, rendered);
+  console.log(JSON.stringify({ meta: { width: meta.width, height: meta.height }, faces, warnings, outFile }, null, 2));
 }
 
-main().catch((error) => {
-  console.error("TEST_FAILED", error);
-  process.exit(1);
-});
+main().catch((error) => { console.error(error); process.exit(1); });

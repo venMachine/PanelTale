@@ -64,7 +64,7 @@ function artOnlySuffix(): string {
 }
 
 function comicCoverSuffix(): string {
-  return "Commercial superhero comic book cover quality. Dramatic cinematic composition (heroic low-angle or back-to-back heroes), strong foreshortening, glowing rim light separating characters from a detailed atmospheric background, rich material textures, high-contrast color grading (warm subject against cool background). Leave the top 18-22% of the image as clean atmospheric sky/negative space for a bold full-width comic masthead logo.";
+  return "Commercial superhero comic book cover quality. Dramatic cinematic composition (heroic low-angle or back-to-back heroes), strong foreshortening, glowing rim light separating characters from a detailed atmospheric background, rich material textures, high-contrast color grading (warm subject against cool background). Keep every character's head, hair, and face strictly below the top 24% of the image; leave the top 24% as clean atmospheric sky/negative space for a bold full-width comic masthead logo.";
 }
 
 function comicPageSuffix(): string {

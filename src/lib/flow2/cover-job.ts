@@ -17,7 +17,7 @@ import type { VlmReviewer } from "./vlm-qa";
 /**
  * runFlow2CoverJob — генерация только обложки для flowVersion=2.
  *
- * Последовательность моделей: gpt-image-2.6-sunburst → flux-3-image → flux-3-1-image.
+ * Последовательность моделей: flux-3-1-image → gpt-image-2.6-sunburst → flux-3-image.
  * При unavailable/error — переход к следующей; QA-ретраи выполняются внутри выбранной модели.
  *
  * Перед генерацией: ensureCharacterSheets (лист персонажа из фото).
@@ -80,7 +80,7 @@ export async function runFlow2CoverJob(
   }))?.revision ?? 0) + 1;
 
   const scriptHash = hashComicScript(script);
-  const providers = options.providers ?? createFlow2ImageProviders({ explicitStart: true });
+  const providers = options.providers ?? createFlow2ImageProviders({ explicitStart: true, quality: "high" });
 
   // Ensure character sheets before generating cover
   const primaryProvider = providers[0]!;

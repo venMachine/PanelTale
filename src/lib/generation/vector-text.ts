@@ -32,6 +32,9 @@ export function measureVectorLine(font: opentype.Font, text: string, fontSize: n
   return font.getAdvanceWidth(text, fontSize, { kerning: true, letterSpacing });
 }
 
+// Closing punctuation must stay attached to the preceding character on the previous line.
+const NO_LINE_START = /^[，。、；：？！…‰%）】》」』”’.,;:!?)\]}]+$/u;
+
 export function layoutVectorText(options: {
   text: string;
   fontFile: string;
@@ -70,6 +73,11 @@ export function layoutVectorText(options: {
       const candidate = wrap === "char" ? current + units[i]! : `${current} ${units[i]!}`;
       if (measureVectorLine(font, candidate, fontSize, letterSpacing) <= maxWidth || !current) {
         current = candidate;
+      } else if (wrap === "char" && NO_LINE_START.test(units[i]!) && Array.from(current).length > 1) {
+        const chars = Array.from(current);
+        const last = chars.pop()!;
+        lines.push(chars.join(""));
+        current = last + units[i]!;
       } else {
         lines.push(current);
         current = units[i]!;

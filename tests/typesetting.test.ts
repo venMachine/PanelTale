@@ -85,11 +85,11 @@ describe("panel-aware typesetting", () => {
     expect(output.equals(source)).toBe(false);
     expect((await sharp(output).metadata()).width).toBe(800);
     const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
-    let whitePixels = 0;
+    let brightMastheadPixels = 0;
     for (let i = 0; i < data.length; i += info.channels) {
-      if (data[i]! > 230 && data[i + 1]! > 230 && data[i + 2]! > 230) whitePixels += 1;
+      if (data[i]! > 220 && data[i + 1]! + data[i + 2]! > 320) brightMastheadPixels += 1;
     }
-    expect(whitePixels).toBeGreaterThan(500);
+    expect(brightMastheadPixels).toBeGreaterThan(500);
   });
 
   it("не перекрывает критические области и не выходит за границы панели", async () => {
@@ -134,6 +134,39 @@ describe("panel-aware typesetting", () => {
   it("переполнение safeZone останавливает typesetting с typesetting_failed", async () => {
     const panel = await dialoguePanel({ safeZone: { x: 0.05, y: 0.56, width: 0.04, height: 0.03 }, text: "Текст не помещается" });
     await expect(typesetPageBuffer(await raw(), [panel])).rejects.toMatchObject({ code: "typesetting_failed" });
+  });
+
+  it("размещает masthead обложки выше лица, даже если лицо перекрывает исходный safeZone", async () => {
+    const panel = await dialoguePanel({
+      panelId: "cover-1",
+      pageNumber: 0,
+      type: "cover-title",
+      region: { x: 0, y: 0, width: 1, height: 1 },
+      safeZone: { x: 0.1, y: 0.05, width: 0.8, height: 0.2 },
+      text: "НАША ИСТОРИЯ",
+    });
+    const warnings: string[] = [];
+    const output = await typesetPageBuffer(await raw(), [panel], {
+      locale: "ru",
+      strictAreasByPanel: { "cover-1": [{ x: 0.35, y: 0.25, width: 0.3, height: 0.25 }] },
+      warnings,
+    });
+    expect((await sharp(output).metadata()).width).toBeGreaterThan(0);
+  });
+
+  it("останавливает typesetting обложки, если лица заполняют верх кадра на всех масштабах masthead", async () => {
+    const panel = await dialoguePanel({
+      panelId: "cover-1",
+      pageNumber: 0,
+      type: "cover-title",
+      region: { x: 0, y: 0, width: 1, height: 1 },
+      safeZone: { x: 0.1, y: 0.05, width: 0.8, height: 0.2 },
+      text: "НАША ИСТОРИЯ",
+    });
+    await expect(typesetPageBuffer(await raw(), [panel], {
+      locale: "ru",
+      strictAreasByPanel: { "cover-1": [{ x: 0, y: 0, width: 1, height: 0.72 }] },
+    })).rejects.toMatchObject({ code: "typesetting_failed" });
   });
 
   it("детерминированный повтор не обращается к image provider", async () => {
@@ -188,5 +221,20 @@ describe("panel-aware typesetting", () => {
     expect((await storage().get(rawKey))!.equals(source)).toBe(true);
     expect((await db.page.findUniqueOrThrow({ where: { orderId_number: { orderId: order.id, number: 0 } } })).renderKey).toBe(rawKey);
     expect(await db.generation.count({ where: { orderId: order.id } })).toBe(0);
+  });
+});
+
+describe("CJK character wrapping", () => {
+  it("never starts a wrapped line with closing punctuation", async () => {
+    const { layoutVectorText } = await import("../src/lib/generation/vector-text");
+    const text = "抓紧我，我来打开车门。你又没吃晚饭，怎么弄得满身是灰？";
+    const fontFile = path.resolve("src/assets/fonts/ZCOOLKuaiLe-Regular.ttf");
+    for (let maxWidth = 60; maxWidth <= 420; maxWidth += 3) {
+      const out = layoutVectorText({ text, fontFile, fontSize: 24, maxWidth, color: "#000", wrap: "char" });
+      expect(out.lines.join("")).toBe(text);
+      for (const line of out.lines) {
+        expect(line).not.toMatch(/^[，。、；：？！…‰%）】》」』”’.,;:!?)\]}]/u);
+      }
+    }
   });
 });

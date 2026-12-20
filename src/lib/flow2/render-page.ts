@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { PanelScript, PanelRect, ComicScript } from "../generation/script";
 import { typesetPageBuffer, TypesettingError } from "../generation/typesetting";
-import { detectFaces } from "./face-detection";
+import { detectPanelFaceAreas } from "./face-detection";
 import { storage } from "../storage";
 import { createAdminEvent } from "../admin-events";
 
@@ -102,31 +102,9 @@ export async function renderPageWithTypeset(
 
   const { rawKey: raw, image: normalizedRaw } = await storeRawPage(orderId, revision, pageNumber, rawImage);
 
-  const strictAreasByPanel: Record<string, PanelRect[]> = {};
+  let strictAreasByPanel: Record<string, PanelRect[]> = {};
   try {
-    const faces = await detectFaces(normalizedRaw);
-    for (const panel of panels) {
-      const inPanel = faces
-        .filter((face) => {
-          const cx = face.x + face.width / 2;
-          const cy = face.y + face.height / 2;
-          return cx >= panel.region.x && cx <= panel.region.x + panel.region.width && cy >= panel.region.y && cy <= panel.region.y + panel.region.height;
-        })
-        .map((face) => {
-          const pad = 0.004;
-          const x1 = Math.max(face.x, panel.region.x) - pad;
-          const y1 = Math.max(face.y, panel.region.y) - pad;
-          const x2 = Math.min(face.x + face.width, panel.region.x + panel.region.width) + pad;
-          const y2 = Math.min(face.y + face.height, panel.region.y + panel.region.height) + pad;
-          return {
-            x: Math.max(0, x1),
-            y: Math.max(0, y1),
-            width: Math.min(1, x2) - Math.max(0, x1),
-            height: Math.min(1, y2) - Math.max(0, y1),
-          };
-        });
-      if (inPanel.length > 0) strictAreasByPanel[panel.panelId] = inPanel;
-    }
+    strictAreasByPanel = await detectPanelFaceAreas(normalizedRaw, panels);
   } catch {
     warnings.push("local face detection unavailable; using script criticalAreas only");
   }

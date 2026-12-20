@@ -1,7 +1,7 @@
 import path from "node:path";
 import sharp from "sharp";
 import * as ort from "onnxruntime-node";
-import type { PanelRect } from "../generation/script";
+import type { PanelRect, PanelScript } from "../generation/script";
 
 /**
  * Локальный детектор лиц YuNet (OpenCV Zoo, Apache-2.0) на onnxruntime-node.
@@ -50,6 +50,41 @@ function nms(boxes: RawBox[]): RawBox[] {
 
 export function resetFaceDetectorForTests(): void {
   sessionPromise = null;
+}
+
+/**
+ * Расширяет рамку лица на волосы, контур щёк и подбородок, чтобы облачко
+ * не прижималось вплотную к коже и не заходило на лицо по диагонали.
+ */
+export function expandFaceBox(face: PanelRect, region?: PanelRect): PanelRect {
+  const padX = face.width * 0.16;
+  const padTop = face.height * 0.22;
+  const padBottom = face.height * 0.16;
+  const baseX = region ? Math.max(face.x, region.x) : face.x;
+  const baseY = region ? Math.max(face.y, region.y) : face.y;
+  const baseX2 = region ? Math.min(face.x + face.width, region.x + region.width) : face.x + face.width;
+  const baseY2 = region ? Math.min(face.y + face.height, region.y + region.height) : face.y + face.height;
+  const x1 = Math.max(0, baseX - padX);
+  const y1 = Math.max(0, baseY - padTop);
+  const x2 = Math.min(1, baseX2 + padX);
+  const y2 = Math.min(1, baseY2 + padBottom);
+  return { x: x1, y: y1, width: Math.max(0, x2 - x1), height: Math.max(0, y2 - y1) };
+}
+
+export async function detectPanelFaceAreas(image: Buffer, panels: PanelScript[]): Promise<Record<string, PanelRect[]>> {
+  const faces = await detectFaces(image);
+  const byPanel: Record<string, PanelRect[]> = {};
+  for (const panel of panels) {
+    const inPanel = faces
+      .filter((face) => {
+        const cx = face.x + face.width / 2;
+        const cy = face.y + face.height / 2;
+        return cx >= panel.region.x && cx <= panel.region.x + panel.region.width && cy >= panel.region.y && cy <= panel.region.y + panel.region.height;
+      })
+      .map((face) => expandFaceBox(face, panel.region));
+    if (inPanel.length > 0) byPanel[panel.panelId] = inPanel;
+  }
+  return byPanel;
 }
 
 export async function detectFaces(normalizedImage: Buffer, options: { scoreThreshold?: number } = {}): Promise<PanelRect[]> {

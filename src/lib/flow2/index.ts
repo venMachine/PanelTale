@@ -57,6 +57,7 @@ export {
   type Flow2ImageProvider,
   type Flow2ImageArtifact,
   type Flow2ImageGenerateInput,
+  type Flow2ImageQuality,
   AitunnelFlow2ImageProvider,
   FakeFlow2ImageProvider,
   createFlow2ImageProviders,

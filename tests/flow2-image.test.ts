@@ -111,8 +111,8 @@ afterAll(async () => {
 });
 
 describe("flow2 image: модели", () => {
-  it("FLOW2_IMAGE_MODELS: gpt-image-2.6-sunburst → flux-3-image → flux-3-1-image", () => {
-    expect(FLOW2_IMAGE_MODELS).toEqual(["gpt-image-2.6-sunburst", "flux-3-image", "flux-3-1-image"]);
+  it("FLOW2_IMAGE_MODELS: flux-3-1-image → gpt-image-2.6-sunburst → flux-3-image", () => {
+    expect(FLOW2_IMAGE_MODELS).toEqual(["flux-3-1-image", "gpt-image-2.6-sunburst", "flux-3-image"]);
   });
 });
 

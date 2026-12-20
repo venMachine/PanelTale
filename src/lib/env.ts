@@ -21,7 +21,7 @@ const schema = z.object({
   AITUNNEL_BASE_URL: z.url().default("https://api.aitunnel.ru/v1"),
   AITUNNEL_FALLBACK_BASE_URL: z.url().default("https://ru-api.aitunnel.ru/v1"),
   AITUNNEL_TEXT_MODEL: z.string().default("gpt-5-mini"),
-  AITUNNEL_IMAGE_MODEL: z.string().default("seedream-5-0-flash"),
+  AITUNNEL_IMAGE_MODEL: z.string().default("flux-3-1-image"),
   AITUNNEL_IMAGE_RESOLUTION: z.enum(["1K", "2K", "4K"]).default("2K"),
 
   // Хранилище: local (папка) для разработки, s3 для прода

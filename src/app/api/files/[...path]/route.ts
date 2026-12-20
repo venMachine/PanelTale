@@ -19,7 +19,7 @@ const TYPES: Record<string, string> = {
 export async function GET(req: Request, ctx: Ctx) {
   const { path } = await ctx.params;
   const key = path.join("/");
-  const imageMatch = key.match(/^orders\/([^/]+)\/(?:photos\/[^/]+\/[^/]+-v[0-9a-z]+|preview\/[^/]+-v[0-9a-z]+|full\/r[0-9]+\/page-[0-9]+)\.(jpg|jpeg|png|webp)$/);
+  const imageMatch = key.match(/^orders\/([^/]+)\/(?:photos\/[^/]+\/[^/]+-v[0-9a-z]+|preview\/[^/]+-v[0-9a-z]+|(?:full|typesetting)\/r[0-9]+\/page-[0-9]+)\.(jpg|jpeg|png|webp)$/);
   const fileMatch = imageMatch ?? key.match(/^orders\/([^/]+)\/pdf\/(block|cover|digital)\.pdf$/);
   if (!fileMatch) return Response.json({ error: "not found" }, { status: 404 });
   const orderId = fileMatch[1]!;
