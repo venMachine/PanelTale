@@ -54,6 +54,7 @@ onBeforeUnmount(() => {
   <header class="site-header" :class="`site-header--${tone}`">
     <div class="container site-header__row">
       <NuxtLink :to="localePath('/')" class="logo">PanelTale</NuxtLink>
+      <NuxtLink class="auth-link" :to="authPath">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
       <nav v-if="!compact" class="nav" :aria-label="t('nav.sections')">
         <NuxtLink :to="`${localePath('/')}#styles`">{{ t("nav.styles") }}</NuxtLink>
         <NuxtLink :to="`${localePath('/')}#how`">{{ t("nav.how") }}</NuxtLink>
@@ -77,7 +78,6 @@ onBeforeUnmount(() => {
           <NuxtLink class="mobile-menu__auth" :to="authPath" @click="closeMenu()">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
         </div>
       </div>
-      <NuxtLink class="auth-link" :to="authPath">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
       <div class="lang" :aria-label="t('nav.language')">
         <a
           v-for="language in languages"
@@ -110,11 +110,11 @@ onBeforeUnmount(() => {
   font: 400 1.375rem/1 var(--font-display);
   color: inherit;
   text-decoration: none;
-  margin-right: auto;
 }
 .nav {
   display: flex;
   gap: var(--s5);
+  margin-left: auto;
 }
 .nav a,
 .lang a,
@@ -186,6 +186,7 @@ onBeforeUnmount(() => {
   }
   .mobile-menu {
     display: block;
+    margin-left: auto;
   }
   .nav {
     display: none;

@@ -6,7 +6,7 @@ const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
+const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-win64/chrome-headless-shell.exe`;
 const EMAIL = `wizard-design-${Date.now()}@example.com`;
 const TMP = path.resolve("tests/.tmp/figma-wizard");
 const QUERY = "o=valentines&s=superhero&p=20&f=digital";
@@ -141,6 +141,20 @@ try {
         check(`desktop ${step.name}: aspect ratio ≈ 2/3`, approxEqual(aspectRatio, expectedRatio, 0.05), `actual=${aspectRatio.toFixed(3)}`);
       }
     }
+  }
+
+  // Desktop header layout check: auth-link should be on left side, nav on right side
+  await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(500);
+  const authLinkBox = await page.locator(".site-header .auth-link").boundingBox();
+  const navBox = await page.locator(".site-header .nav").boundingBox();
+  const viewportWidth = await page.evaluate(() => window.innerWidth);
+  if (authLinkBox && navBox) {
+    check("desktop header: auth-link в левой половине", authLinkBox.x < viewportWidth / 2, `auth.x=${authLinkBox.x.toFixed(1)}, viewport/2=${viewportWidth / 2}`);
+    check("desktop header: nav правее трети viewport", navBox.x > viewportWidth / 3, `nav.x=${navBox.x.toFixed(1)}, viewport/3=${viewportWidth / 3}`);
+    check("desktop header: auth-link слева от nav", authLinkBox.x + authLinkBox.width < navBox.x + 2, `auth.right=${(authLinkBox.x + authLinkBox.width).toFixed(1)}, nav.x=${navBox.x.toFixed(1)}`);
+  } else {
+    check("desktop header: auth-link позиция", false, "не удалось получить bounding boxes");
   }
 
   check("desktop: нет JS page errors", errors.length === 0, errors.join(" | "));
