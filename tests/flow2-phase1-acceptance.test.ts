@@ -263,6 +263,21 @@ describe("acceptance: VLM QA single check", () => {
     expect(mockReviewer.review).toHaveBeenCalledTimes(1);
   });
 
+  it("sanitizeCriticalAreas нормализует рамки лиц от VLM и отбрасывает мусор", async () => {
+    const { sanitizeCriticalAreas } = await import("../src/lib/flow2/vlm-qa");
+    expect(sanitizeCriticalAreas([
+      { x: 0.2, y: 0.3, width: 0.15, height: 0.12 },
+      { x: -0.1, y: 0.95, width: 0.2, height: 0.2 },
+      { x: 0.5, y: 0.5, width: 0.001, height: 0.3 },
+      { x: "bad", y: 0.2, width: 0.1, height: 0.1 },
+      null,
+    ])).toEqual([
+      { x: 0.2, y: 0.3, width: 0.15, height: 0.12 },
+      { x: 0, y: 0.95, width: 0.2, height: 1 - 0.95 },
+    ]);
+    expect(sanitizeCriticalAreas(undefined)).toEqual([]);
+  });
+
   it("annotateSafeZones adds SVG overlays to raw image", async () => {
     const sharp = (await import("sharp")).default;
     const rawImage = await sharp({

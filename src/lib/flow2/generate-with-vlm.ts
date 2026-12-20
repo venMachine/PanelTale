@@ -54,6 +54,32 @@ function retryInstruction(issues: string[]): string {
   return `Previous attempt failed: ${details}. Keep every safeZone free of faces, hands and important objects, use calm low-detail backgrounds there, and draw no text anywhere.`;
 }
 
+function rectsIntersect(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Приводит типографику VLM к ASCII, чтобы запись в БД не падала на WIN1251 (локальный Postgres на Windows). */
+function toSafeDbText(text: string, maxLen = 400): string {
+  return text
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[\u2018\u2019\u02bc]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7E]/g, "?")
+    .slice(0, maxLen);
+}
+
+function padArea(area: { x: number; y: number; width: number; height: number }, pad = 0.006) {
+  const x = Math.max(0, area.x - pad);
+  const y = Math.max(0, area.y - pad);
+  return {
+    x,
+    y,
+    width: Math.min(1, area.x + area.width + pad) - x,
+    height: Math.min(1, area.y + area.height + pad) - y,
+  };
+}
+
 function vlmEnabled(options: GenerateWithVlmOptions): boolean {
   if (options.vlmReviewer) return true;
   return !(options.provider instanceof FakeFlow2ImageProvider)
@@ -87,6 +113,7 @@ export async function generateWithVlmAndTypeset(
 
     const issues: string[] = [];
     let stageAPassed = true;
+    let effectivePanels = options.panels;
 
     if (shouldRunVlm) {
       const annotatedRaw = await annotateSafeZones(raw.image, options.panels);
@@ -99,6 +126,21 @@ export async function generateWithVlmAndTypeset(
       });
       if (stageA) {
         allVlmCosts.push(stageA.cost);
+        if (stageA.result.criticalAreas?.length) {
+          const detected = stageA.result.criticalAreas.map((area) => padArea(area));
+          effectivePanels = options.panels.map((panel) => ({
+            ...panel,
+            criticalAreas: [
+              ...panel.criticalAreas,
+              ...detected.filter((area) => {
+                const cx = area.x + area.width / 2;
+                const cy = area.y + area.height / 2;
+                const centerInside = cx >= panel.region.x && cx <= panel.region.x + panel.region.width && cy >= panel.region.y && cy <= panel.region.y + panel.region.height;
+                return centerInside || (panel.safeZone ? rectsIntersect(panel.safeZone, area) : false);
+              }),
+            ],
+          }));
+        }
         if (!stageA.result.pass) {
           stageAPassed = false;
           issues.push(...(stageA.result.issues.length ? stageA.result.issues : [stageA.result.reason || "raw artwork rejected"]).map((issue) => `A: ${issue}`));
@@ -113,7 +155,7 @@ export async function generateWithVlmAndTypeset(
         revision: options.revision,
         eventType: "vlm_qa_retry",
         pageNumber: options.pageNumber,
-        reason: issues.join("; ").slice(0, 400),
+        reason: toSafeDbText(issues.join("; ")),
       });
       continue;
     }
@@ -123,7 +165,7 @@ export async function generateWithVlmAndTypeset(
       options.revision,
       options.pageNumber,
       raw.image,
-      options.panels,
+      effectivePanels,
       options.script.locale,
     );
 
@@ -168,7 +210,7 @@ export async function generateWithVlmAndTypeset(
         revision: options.revision,
         eventType: "vlm_qa_retry",
         pageNumber: options.pageNumber,
-        reason: issues.join("; ").slice(0, 400),
+        reason: toSafeDbText(issues.join("; ")),
       });
     }
   }
@@ -183,7 +225,7 @@ export async function generateWithVlmAndTypeset(
     revision: options.revision,
     eventType: "vlm_qa_failed",
     pageNumber: options.pageNumber,
-    reason: best.issues.join("; ").slice(0, 400),
+    reason: toSafeDbText(best.issues.join("; ")),
   });
 
   return {

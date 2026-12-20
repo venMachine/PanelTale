@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import type { PanelScript, PanelRect, ComicScript } from "../generation/script";
 import { typesetPageBuffer, TypesettingError } from "../generation/typesetting";
+import { detectFaces } from "./face-detection";
 import { storage } from "../storage";
 import { createAdminEvent } from "../admin-events";
 
@@ -62,7 +63,7 @@ function expandSafeZonesIterative(panels: PanelScript[]): PanelScript[] {
       const candidate = clampRectInsideRegion(panel.safeZone, panel.region, pad);
       if (!candidate) continue;
 
-      const intersectsCritical = panel.criticalAreas.some((area) => rectIntersects(candidate, area));
+      const intersectsCritical = (panel.criticalAreas ?? []).some((area) => rectIntersects(candidate, area));
       const intersectsOther = expandedPanels.some((other) => other.safeZone && rectIntersects(candidate, other.safeZone));
 
       if (!intersectsCritical && !intersectsOther) {
@@ -101,8 +102,30 @@ export async function renderPageWithTypeset(
 
   const { rawKey: raw, image: normalizedRaw } = await storeRawPage(orderId, revision, pageNumber, rawImage);
 
+  let protectedPanels = panels;
   try {
-    const typeset = await typesetPageBuffer(normalizedRaw, panels, { locale });
+    const faces = await detectFaces(normalizedRaw);
+    if (faces.length > 0) {
+      const pad = 0.004;
+      protectedPanels = panels.map((panel) => {
+        const inPanel = faces
+          .filter((face) => rectIntersects(face, panel.region))
+          .map((face) => ({
+            x: Math.max(0, face.x - pad),
+            y: Math.max(0, face.y - pad),
+            width: Math.min(1 - Math.max(0, face.x - pad), face.width + pad * 2),
+            height: Math.min(1 - Math.max(0, face.y - pad), face.height + pad * 2),
+          }));
+        if (inPanel.length === 0) return panel;
+        return { ...panel, criticalAreas: [...(panel.criticalAreas ?? []), ...inPanel] };
+      });
+    }
+  } catch {
+    warnings.push("local face detection unavailable; using script criticalAreas only");
+  }
+
+  try {
+    const typeset = await typesetPageBuffer(normalizedRaw, protectedPanels, { locale, warnings });
     await storage().put(final, typeset, "image/png");
     return { rawKey: raw, renderKey: final, rawImage: normalizedRaw, pageImage: typeset, typesetApplied: true, warnings };
   } catch (err) {
@@ -111,8 +134,8 @@ export async function renderPageWithTypeset(
     warnings.push(`typesetting failed: ${err.message}`);
 
     try {
-      const expanded = expandSafeZonesIterative(panels);
-      const typeset = await typesetPageBuffer(normalizedRaw, expanded, { locale });
+      const expanded = expandSafeZonesIterative(protectedPanels);
+      const typeset = await typesetPageBuffer(normalizedRaw, expanded, { locale, warnings });
       await storage().put(final, typeset, "image/png");
       await createAdminEvent({
         orderId,

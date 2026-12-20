@@ -26,6 +26,30 @@ export interface VlmQaResult {
   pass: boolean;
   issues: string[];
   reason: string;
+  /** Normalized (0..1) bounding boxes of faces, hands and key objects detected on the artwork. */
+  criticalAreas?: PanelRect[];
+}
+
+/**
+ * Валидирует и нормализует рамки лиц/рук, возвращённые VLM.
+ * Отбрасывает мусор и слишком мелкие (<1% страницы) боксы.
+ */
+export function sanitizeCriticalAreas(raw: unknown): PanelRect[] {
+  if (!Array.isArray(raw)) return [];
+  const result: PanelRect[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const { x, y, width, height } = item as Record<string, unknown>;
+    if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number" || typeof height !== "number") continue;
+    if (![x, y, width, height].every((v) => Number.isFinite(v))) continue;
+    const cx = Math.max(0, Math.min(1, x));
+    const cy = Math.max(0, Math.min(1, y));
+    const cw = Math.max(0, Math.min(1 - cx, width));
+    const ch = Math.max(0, Math.min(1 - cy, height));
+    if (cw < 0.01 || ch < 0.01) continue;
+    result.push({ x: cx, y: cy, width: cw, height: ch });
+  }
+  return result;
 }
 
 export interface VlmQaCostEntry {
@@ -74,21 +98,25 @@ function toBase64DataUri(buffer: Buffer): string {
 class AitunnelVlmReviewer implements VlmReviewer {
   async review(imageBase64: string, stage: VlmStage, context: string) {
     const systemPrompt = stage === "A"
-      ? "You are a visual QA reviewer for comic book artwork. Our QA tool has overlaid thin colored rectangles and small P1/P2 labels onto the image to mark where text will later be placed — those rectangles and P1/P2 labels are OUR debug overlays, NOT part of the artwork, so NEVER report them as unwanted text or drawing defects. Check ONLY two things: (1) whether the marked safeZone rectangles overlap character faces, hands, or key story objects, and (2) whether the underlying artwork itself contains painted letters, words, speech bubbles, or watermarks drawn by the artist. Respond with JSON."
+      ? "You are a visual QA reviewer for comic book artwork. Our QA tool has overlaid thin colored rectangles and small P1/P2 labels onto the image to mark where text will later be placed — those rectangles and P1/P2 labels are OUR debug overlays, NOT part of the artwork, so NEVER report them as unwanted text or drawing defects. Check ONLY two things: (1) whether the marked safeZone rectangles overlap character faces, and (2) whether the underlying artwork itself contains painted letters, words, speech bubbles, or watermarks drawn by the artist. Hands or background story objects (ropes, vehicles, props) near a safeZone are acceptable and must NOT cause a failure. Also in criticalAreas return bounding boxes (normalized 0..1 relative to the full image: x, y, width, height) of every character face inside or near any marked safeZone rectangle, so our typesetter can place speech balloons around them. Respond with JSON."
       : "You are a visual QA reviewer for a finished comic book page with typeset text. Check readability of text, whether any content is cropped/cut off, and whether character faces are clear and not obscured. Respond with JSON.";
+
+    const format = stage === "A"
+      ? '{"pass": boolean, "issues": string[], "reason": string, "criticalAreas": [{"x": number, "y": number, "width": number, "height": number}]}'
+      : '{"pass": boolean, "issues": string[], "reason": string}';
 
     const messages: ChatMessage[] = [
       { role: "system", content: systemPrompt },
       {
         role: "user",
         content: [
-          { type: "text", text: `Context: ${context}\n\nReview this image and respond with JSON: {"pass": boolean, "issues": string[], "reason": string}` },
+          { type: "text", text: `Context: ${context}\n\nReview this image and respond with JSON: ${format}` },
           { type: "image_url", image_url: { url: imageBase64 } },
         ],
       },
     ];
 
-    const result = await chatJson<{ pass: boolean; issues: string[]; reason: string }>(messages, {
+    const result = await chatJson<{ pass: boolean; issues: string[]; reason: string; criticalAreas?: unknown }>(messages, {
       model: "gpt-5-mini",
       temperature: 0.2,
       maxAttempts: 2,
@@ -100,6 +128,7 @@ class AitunnelVlmReviewer implements VlmReviewer {
         pass: result.data.pass === true,
         issues: Array.isArray(result.data.issues) ? result.data.issues.filter((issue): issue is string => typeof issue === "string") : [],
         reason: typeof result.data.reason === "string" ? result.data.reason : "",
+        ...(stage === "A" ? { criticalAreas: sanitizeCriticalAreas(result.data.criticalAreas) } : {}),
       },
       requestId: result.requestId ?? `vlm-${randomUUID()}`,
       costRub: result.costRub,

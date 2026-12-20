@@ -94,10 +94,24 @@ describe("panel-aware typesetting", () => {
 
   it("не перекрывает критические области и не выходит за границы панели", async () => {
     const panel = await dialoguePanel();
-    const criticalArea = { ...panel.safeZone! };
-    await expect(typesetPageBuffer(await raw(), [panel], { criticalAreas: [criticalArea] })).rejects.toThrow("critical area");
+    const warnings: string[] = [];
+    const output = await typesetPageBuffer(await raw(), [panel], { criticalAreas: [{ ...panel.region }], warnings });
+    expect(output.equals(await raw())).toBe(false);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("best-effort dialogue placement");
     const escaped = await dialoguePanel({ safeZone: { x: 0.8, y: 0.7, width: 0.4, height: 0.2 } });
     await expect(typesetPageBuffer(await raw(), [escaped])).rejects.toThrow("safeZone escapes");
+  });
+
+  it("уходит из safeZone в свободный угол кадра, если центр занят лицом", async () => {
+    const panel = await dialoguePanel({
+      text: "Мама, мы упадём!",
+      safeZone: { x: 0.08, y: 0.52, width: 0.38, height: 0.14 },
+      region: { x: 0.04, y: 0.5, width: 0.44, height: 0.46 },
+    });
+    const faceArea = { x: 0.06, y: 0.5, width: 0.32, height: 0.32 };
+    const output = await typesetPageBuffer(await raw(), [panel], { criticalAreas: [faceArea], locale: "ru" });
+    expect(output.equals(await raw())).toBe(false);
   });
 
   it("RU → EN → ZH и независимый рендер дают одинаковые локали без накопления текста", async () => {

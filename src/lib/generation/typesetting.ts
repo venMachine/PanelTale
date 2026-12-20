@@ -75,6 +75,12 @@ function intersects(a: Rect, b: Rect) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+function insetRect(area: Rect, ratio = 0.22): Rect {
+  const dx = Math.round(area.width * ratio);
+  const dy = Math.round(area.height * ratio);
+  return { x: area.x + dx, y: area.y + dy, width: Math.max(1, area.width - dx * 2), height: Math.max(1, area.height - dy * 2) };
+}
+
 function pixelRect(zone: Rect, width: number, height: number): Rect {
   return { x: Math.round(zone.x * width), y: Math.round(zone.y * height), width: Math.round(zone.width * width), height: Math.round(zone.height * height) };
 }
@@ -83,7 +89,7 @@ function escapeMarkup(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-async function textBlock(panel: PanelScript & { text: string }, zone: Rect, width: number, height: number, locale: string, foreground: string) {
+async function textBlock(panel: PanelScript & { text: string }, zone: Rect, width: number, height: number, locale: string, foreground: string, wrapScale = 1) {
   const coverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
   const font = fontFor(locale, coverTitle ? "display" : "body");
   const padding = Math.max(5, Math.min(Math.round(width * 0.016), Math.round(zone.width * 0.06), Math.round(zone.height * 0.1)));
@@ -101,7 +107,7 @@ async function textBlock(panel: PanelScript & { text: string }, zone: Rect, widt
       text: rawText,
       fontFile: font.fontfile,
       fontSize,
-      maxWidth: Math.max(1, zone.width - padding * 2),
+      maxWidth: Math.max(1, Math.round((zone.width - padding * 2) * wrapScale)),
       color: foreground,
       align: panel.type === "dialogue" || panel.type === "caption" ? "center" : "left",
       lineHeightRatio: 1.18,
@@ -172,7 +178,7 @@ function buildDialogueOverlay(
   return { svg: Buffer.from(`<svg width="${rect.width}" height="${rect.height}" xmlns="http://www.w3.org/2000/svg">${shape}</svg>`), left: rect.x, top: rect.y };
 }
 
-export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], options: { width?: number; height?: number; criticalAreas?: Rect[]; locale?: string } = {}) {
+export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], options: { width?: number; height?: number; criticalAreas?: Rect[]; locale?: string; warnings?: string[] } = {}) {
   const initialMetadata = await sharp(raw).metadata();
   const source = (initialMetadata.width ?? 800) < 800 ? await sharp(raw).resize({ width: 800 }).png().toBuffer() : Buffer.from(raw);
   const metadata = await sharp(source).metadata();
@@ -193,56 +199,80 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
     const isDialogue = panel.type === "dialogue";
     const isCoverTitle = panel.pageNumber === 0 && (panel.type === "caption" || panel.type === "cover-title");
     const foreground = panel.pageNumber === 0 || isDialogue ? (isDialogue ? "#141414" : "#f3eadb") : "#141414";
-    const block = await textBlock(panel, zone, width, height, options.locale ?? "ru", foreground);
-    const padX = isDialogue ? Math.round(block.blockHeight * 0.22) : 0;
-    const padY = isDialogue ? Math.round(block.blockHeight * 0.14) : 0;
-    const rect = {
-      x: Math.max(region.x, zone.x - padX),
-      y: Math.max(region.y, zone.y - padY),
-      width: Math.min(region.x + region.width, zone.x + block.blockWidth + padX) - Math.max(region.x, zone.x - padX),
-      height: Math.min(region.y + region.height, zone.y + block.blockHeight + padY) - Math.max(region.y, zone.y - padY),
-    };
-    const criticalAreas = [...globalCriticalAreas, ...panel.criticalAreas.map((area) => pixelRect(area, width, height))];
-    if (!isDialogue && (criticalAreas.some((area) => intersects(rect, area)) || placedRects.some((area) => intersects(rect, area)))) {
-      throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
-    }
-    const background = panel.pageNumber === 0 && !isDialogue ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f6e7b4";
-    const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
-    const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
+    const criticalAreas = [...globalCriticalAreas, ...(panel.criticalAreas ?? []).map((area) => pixelRect(area, width, height))];
     if (isDialogue) {
-      const contentW = block.blockWidth - block.padding * 2;
-      const contentH = block.blockHeight - block.padding * 2;
-      let chosenRect = rect;
-      let foundOval = false;
-      for (const factor of [1, 0.92, 0.84, 0.76, 0.68, 0.58, 0.48, 0.4]) {
-        const ovalW = Math.min(region.width, Math.max(contentW + 48, Math.ceil((contentW * 1.55 + 12) * factor)));
-        const ovalH = Math.min(region.height, Math.max(contentH + 40, Math.ceil((contentH * 1.55 + 10) * factor)));
-        const candidates = [
-          { x: Math.round(zone.x + zone.width / 2 - ovalW / 2), y: Math.round(zone.y + zone.height / 2 - ovalH / 2) },
-          { x: zone.x, y: zone.y },
-          { x: zone.x + zone.width - ovalW, y: zone.y },
-          { x: zone.x, y: zone.y + zone.height - ovalH },
-        ];
-        let found = false;
-        for (const c of candidates) {
-          const ovalX = Math.max(region.x, Math.min(c.x, region.x + region.width - ovalW));
-          const ovalY = Math.max(region.y, Math.min(c.y, region.y + region.height - ovalH));
-          const candidate = { x: ovalX, y: ovalY, width: ovalW, height: ovalH };
-          if (candidate.width < contentW + 4 || candidate.height < contentH + 4) continue;
-          if (!criticalAreas.some((area) => intersects(candidate, area)) && !placedRects.some((area) => intersects(candidate, area))) {
-            chosenRect = candidate;
-            found = true;
-            foundOval = true;
-            break;
+      const zoneCenterX = zone.x + zone.width / 2;
+      const zoneCenterY = zone.y + zone.height / 2;
+      const blocks: Array<Awaited<ReturnType<typeof textBlock>>> = [];
+      let blockError: unknown = null;
+      for (const wrapScale of [1, 0.82, 0.68, 0.55]) {
+        try {
+          blocks.push(await textBlock(panel, zone, width, height, options.locale ?? "ru", foreground, wrapScale));
+        } catch (err) {
+          blockError ??= err;
+        }
+      }
+      if (!blocks.length) {
+        throw blockError instanceof Error ? blockError : new TypesettingError(`Text does not fit safeZone at ${panel.panelId}`);
+      }
+
+      const findPlacement = async (obstacles: Rect[]) => {
+        for (const block of blocks) {
+          const contentW = block.blockWidth - block.padding * 2;
+          const contentH = block.blockHeight - block.padding * 2;
+
+          for (const factor of [1, 0.92, 0.84, 0.76, 0.68, 0.58, 0.48, 0.4]) {
+            const ovalW = Math.min(region.width, Math.max(contentW + 48, Math.ceil((contentW * 1.55 + 12) * factor)));
+            const ovalH = Math.min(region.height, Math.max(contentH + 40, Math.ceil((contentH * 1.55 + 10) * factor)));
+            const zoneCandidates = [
+              { x: Math.round(zone.x + zone.width / 2 - ovalW / 2), y: Math.round(zone.y + zone.height / 2 - ovalH / 2) },
+              { x: zone.x, y: zone.y },
+              { x: zone.x + zone.width - ovalW, y: zone.y },
+              { x: zone.x, y: zone.y + zone.height - ovalH },
+              { x: zone.x + zone.width - ovalW, y: zone.y + zone.height - ovalH },
+            ];
+            const gridCandidates: Array<{ x: number; y: number; dist: number }> = [];
+            for (const ax of [0, 0.25, 0.5, 0.75, 1].map((t) => region.x + t * (region.width - ovalW))) {
+              for (const ay of [0, 0.25, 0.5, 0.75, 1].map((t) => region.y + t * (region.height - ovalH))) {
+                const cx = ax + ovalW / 2;
+                const cy = ay + ovalH / 2;
+                gridCandidates.push({ x: Math.round(ax), y: Math.round(ay), dist: Math.hypot(cx - zoneCenterX, cy - zoneCenterY) });
+              }
+            }
+            gridCandidates.sort((a, b) => a.dist - b.dist);
+            const candidates = [...zoneCandidates, ...gridCandidates];
+            for (const c of candidates) {
+              const ovalX = Math.max(region.x, Math.min(c.x, region.x + region.width - ovalW));
+              const ovalY = Math.max(region.y, Math.min(c.y, region.y + region.height - ovalH));
+              const candidate = { x: ovalX, y: ovalY, width: ovalW, height: ovalH };
+              if (candidate.width < contentW + 4 || candidate.height < contentH + 4) continue;
+              if (!obstacles.some((area) => intersects(candidate, area)) && !placedRects.some((area) => intersects(candidate, area))) {
+                return { rect: candidate, block };
+              }
+            }
           }
         }
-        if (found) break;
+        return null;
+      };
+
+      let placement = await findPlacement(criticalAreas);
+      if (!placement) {
+        const softened = criticalAreas.map((area) => area.width * area.height < region.width * region.height * 0.7 ? insetRect(area, 0.22) : area);
+        placement = await findPlacement(softened);
       }
-      if (!foundOval) throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
+      if (!placement) {
+        options.warnings?.push(`best-effort dialogue placement at ${panel.panelId}`);
+        placement = await findPlacement([]);
+      }
+      if (!placement) throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
+      const block = placement.block;
+      const chosenRect = placement.rect;
       const ovalX = chosenRect.x;
       const ovalY = chosenRect.y;
       const ovalW = chosenRect.width;
       const ovalH = chosenRect.height;
+      const contentW = block.blockWidth - block.padding * 2;
+      const contentH = block.blockHeight - block.padding * 2;
       const target = panel.tailTarget ? pixelRect({ ...panel.tailTarget, width: 0.001, height: 0.001 }, width, height) : { x: ovalX + ovalW / 2, y: ovalY + ovalH + 20 };
       const overlay = buildDialogueOverlay(chosenRect, target, region, [...criticalAreas, ...placedRects], "#ffffff", "#141414");
       composites.push({ input: overlay.svg, left: overlay.left, top: overlay.top });
@@ -251,7 +281,28 @@ export async function typesetPageBuffer(raw: Buffer, panels: PanelScript[], opti
         left: ovalX + Math.round((ovalW - contentW) / 2),
         top: ovalY + Math.round((ovalH - contentH) / 2),
       });
-    } else if (isCoverTitle) {
+      placedRects.push(chosenRect);
+      continue;
+    }
+
+    const block = await textBlock(panel, zone, width, height, options.locale ?? "ru", foreground);
+    const rect = {
+      x: Math.max(region.x, zone.x - 0),
+      y: Math.max(region.y, zone.y - 0),
+      width: Math.min(region.x + region.width, zone.x + block.blockWidth),
+      height: Math.min(region.y + region.height, zone.y + block.blockHeight),
+    };
+    if (criticalAreas.some((area) => intersects(rect, area)) || placedRects.some((area) => intersects(rect, area))) {
+      const softened = criticalAreas.map((area) => area.width * area.height < region.width * region.height * 0.7 ? insetRect(area, 0.22) : area);
+      if (softened.some((area) => intersects(rect, area)) || placedRects.some((area) => intersects(rect, area))) {
+        throw new TypesettingError(`Text overlaps a critical area at ${panel.panelId}`);
+      }
+      options.warnings?.push(`softened critical-area check at ${panel.panelId}`);
+    }
+    const background = panel.pageNumber === 0 && !isDialogue ? "#141a30" : panel.type === "caption" ? "#e0522d" : "#f6e7b4";
+    const textLeft = rect.x + Math.round((rect.width - (block.blockWidth - block.padding * 2)) / 2);
+    const textTop = rect.y + Math.round((rect.height - (block.blockHeight - block.padding * 2)) / 2);
+    if (isCoverTitle) {
       const masthead = await buildComicMasthead(panel.text, options.locale ?? "ru", width);
       if (masthead) {
         const mm = await sharp(masthead).metadata();
