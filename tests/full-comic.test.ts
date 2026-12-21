@@ -213,7 +213,7 @@ describe("полный комикс: preflight и одна модель", () => 
     const order = await makeOrder();
     let scriptWasStored = false;
     const comicGenerator: FullComicGenerator = {
-      generatePage: async ({ pageNumber, profile }) => {
+      generatePage: async ({ pageNumber }) => {
         if (pageNumber === 0) {
           const revision = await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId: order.id, revision: 1 } } });
           scriptWasStored = Boolean((revision.profileJson as { script?: unknown }).script) && revision.status === "running";

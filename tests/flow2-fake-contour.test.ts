@@ -86,11 +86,11 @@ async function makeOrder(overrides: Record<string, unknown> = {}) {
 }
 
 function fakeRequireDraft(order: Record<string, unknown>) {
-  return async (_id: string, _req: Request) => order as any;
+  return async () => order as unknown as import("../src/lib/flow2/checkout-handler").OrderForCheckout;
 }
 
 function fakeRequireUser(user: { id: string; email: string }) {
-  return async (_req: Request) => user;
+  return async () => user;
 }
 
 beforeAll(async () => {
@@ -195,7 +195,6 @@ describe("fake-complete: webhook error propagation", () => {
     const badProvider = new FakeYooKassaProvider();
     badProvider.createFail = null;
     // Simulate a scenario where getPayment fails
-    const origGetPayment = badProvider.getPayment.bind(badProvider);
     badProvider.getPayment = async () => { throw new Error("provider boom"); };
 
     // First simulate success so the payment exists in the fake provider
@@ -215,7 +214,7 @@ describe("fake-complete: webhook error propagation", () => {
 
 describe("fake-complete: идемпотентность", () => {
   it("повторный вызов → 302, без повторного fulfilment", async () => {
-    const { user, order, provider, confirmationUrl } = await checkoutOrder();
+    const { user, provider, confirmationUrl } = await checkoutOrder();
 
     let fulfilmentCalls = 0;
     const deps = {
@@ -273,7 +272,7 @@ describe("fake-complete: ownership / auth", () => {
   });
 
   it("чужой пользователь → 404", async () => {
-    const { order, provider, confirmationUrl } = await checkoutOrder();
+    const { provider, confirmationUrl } = await checkoutOrder();
     const stranger = await createUser(`stranger-${Date.now()}@example.com`);
     const strangerSession = await createSession(stranger.id);
 
@@ -294,7 +293,7 @@ describe("fake-complete: ownership / auth", () => {
   });
 
   it("владелец заказа — успешно (с DI fulfilment)", async () => {
-    const { user, order, provider, confirmationUrl } = await checkoutOrder();
+    const { user, provider, confirmationUrl } = await checkoutOrder();
     const ownerSession = await createSession(user.id);
 
     const completeReq = new Request(confirmationUrl, {

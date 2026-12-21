@@ -70,7 +70,9 @@ async function makeOrderWithStory(overrides: Record<string, unknown> = {}) {
   return order;
 }
 
-async function makePaidWithCover(order: any) {
+type TestOrder = Awaited<ReturnType<typeof makeOrderWithStory>>;
+
+async function makePaidWithCover(order: TestOrder) {
   const coverProviders = [new FakeFlow2ImageProvider("gpt-image-2.6-sunburst")];
   const coverResult = await runFlow2CoverJob(order.id, { providers: coverProviders });
   await db.order.update({ where: { id: order.id }, data: { status: "PAID" } });
@@ -191,9 +193,9 @@ describe("integration: VLM retry via runFlow2FullJob", () => {
     expect(mockReviewer.review.mock.calls.map((call) => call[1])).toEqual(["B", "B"]);
     expect(provider.inputs[1]?.prompt).toContain("text is clipped");
     const generation = await db.generation.findFirstOrThrow({ where: { orderId: order.id, kind: "PANEL" } });
-    const meta = generation.requestMeta as any;
+    const meta = generation.requestMeta as { vlm: Array<{ stage: string }> };
     expect(meta.vlm).toHaveLength(2);
-    expect(meta.vlm.map((entry: any) => entry.stage)).toEqual(["B", "B"]);
+    expect(meta.vlm.map((entry) => entry.stage)).toEqual(["B", "B"]);
   }, 30000);
 
   it("unresolved VLM issues after retries record a warning without changing PNG", async () => {
@@ -266,7 +268,7 @@ describe("integration: preview quota", () => {
 
     const second = await previewPost(req("1.2.3.4"), { params: Promise.resolve({ id: order.id }) });
     expect(second.status).toBe(429);
-    const body = await second.json() as any;
+    const body = await second.json() as { error?: string };
     expect(body.error).toBe("preview_quota_exceeded");
 
     restoreEnv("PREVIEW_QUOTA_IP_PER_MONTH", origIpLimit);
@@ -303,7 +305,7 @@ describe("integration: preview quota", () => {
     const [firstOrder, secondOrder] = await Promise.all([makeOrderWithStory(), makeOrderWithStory()]);
     const origIpLimit = process.env.PREVIEW_QUOTA_IP_PER_MONTH;
     process.env.PREVIEW_QUOTA_IP_PER_MONTH = "1";
-    const requestFor = (order: any) => new Request("http://test.local", {
+    const requestFor = (order: TestOrder) => new Request("http://test.local", {
       method: "POST",
       headers: { "x-draft-token": order.guestToken, "x-forwarded-for": "9.8.7.6", "content-type": "application/json" },
       body: JSON.stringify({}),
@@ -337,7 +339,7 @@ describe("integration: captcha", () => {
 
     const response = await previewPost(req, { params: Promise.resolve({ id: order.id }) });
     expect(response.status).toBe(403);
-    const body = await response.json() as any;
+    const body = await response.json() as { error?: string };
     expect(body.error).toBe("captcha_failed");
 
     restoreEnv("YANDEX_SMARTCAPTCHA_SECRET", origSecret);

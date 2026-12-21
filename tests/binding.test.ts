@@ -18,7 +18,6 @@ let POST_LOGIN: typeof import("../src/app/api/auth/login/route").POST;
 let POST_VERIFY: typeof import("../src/app/api/auth/verify/route").POST;
 let GET_ME: typeof import("../src/app/api/account/me/route").GET;
 let GET_ORDERS: typeof import("../src/app/api/account/orders/route").GET;
-let POST_CLAIM: typeof import("../src/app/api/account/claim/route").POST;
 type DeleteDraft = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
 let DELETE_DRAFT: DeleteDraft | undefined;
 let db: typeof import("../src/lib/db").db;
@@ -59,7 +58,6 @@ beforeAll(async () => {
   ({ POST: POST_VERIFY } = await import("../src/app/api/auth/verify/route"));
   ({ GET: GET_ME } = await import("../src/app/api/account/me/route"));
   ({ GET: GET_ORDERS } = await import("../src/app/api/account/orders/route"));
-  ({ POST: POST_CLAIM } = await import("../src/app/api/account/claim/route"));
   ({ DELETE: DELETE_DRAFT } = await import("../src/app/api/drafts/[id]/route") as { DELETE?: DeleteDraft });
   ({ db } = await import("../src/lib/db"));
 });

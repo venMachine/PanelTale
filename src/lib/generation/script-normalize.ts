@@ -97,7 +97,7 @@ function pointFromArray(arr: number[]): Point {
   return { x: arr[0], y: arr[1] };
 }
 
-function normalizeAge(value: unknown, path: string, changes: NormalizationChange[], issues: ScriptNormalizationIssue[]): unknown {
+function normalizeAge(value: unknown, path: string, changes: NormalizationChange[]): unknown {
   if (isFiniteNumber(value)) {
     changes.push({ kind: "age", path });
     return String(value);
@@ -197,7 +197,6 @@ function normalizePanels(
 function normalizeCharacterBible(
   bible: unknown,
   changes: NormalizationChange[],
-  issues: ScriptNormalizationIssue[],
 ): unknown {
   if (!isPlainObject(bible)) return bible;
 
@@ -209,7 +208,7 @@ function normalizeCharacterBible(
     }
     const normalizedChar = { ...character };
     if ("age" in normalizedChar) {
-      normalizedChar.age = normalizeAge(normalizedChar.age, `characterBible.${key}.age`, changes, issues);
+      normalizedChar.age = normalizeAge(normalizedChar.age, `characterBible.${key}.age`, changes);
     }
     result[key] = normalizedChar;
   }
@@ -288,7 +287,7 @@ export function normalizeComicScript(value: unknown): { value: unknown; changes:
   const mark = detectLocalePunctuation(result.locale);
 
   if ("characterBible" in result) {
-    result.characterBible = normalizeCharacterBible(result.characterBible, changes, issues);
+    result.characterBible = normalizeCharacterBible(result.characterBible, changes);
   }
 
   if (isPlainObject(result.cover) && "panels" in result.cover) {
@@ -339,7 +338,7 @@ function stripFinalPunctuationForProjection(text: string): string {
   return text;
 }
 
-function stripNormalizableFields(value: unknown, parentKey?: string): unknown {
+function stripNormalizableFields(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
 
   if (Array.isArray(value)) {
@@ -366,7 +365,7 @@ function stripNormalizableFields(value: unknown, parentKey?: string): unknown {
     if (key === "tailTarget" && (Array.isArray(val) || val === null || (val !== null && typeof val === "object"))) {
       continue;
     }
-    result[key] = stripNormalizableFields(val, key);
+    result[key] = stripNormalizableFields(val);
   }
 
   return result;

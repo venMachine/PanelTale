@@ -1,3 +1,5 @@
+// Nuxt generates these auto-import types during dev/build.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="../../.nuxt/types/imports.d.ts" />
 import { computed, effectScope, reactive, ref, watch, type EffectScope } from "vue";
 
@@ -149,7 +151,12 @@ export function useBookDraft() {
     try {
       const { heroes, story, wishes, scenes, dedication, consent } = draft;
       localStorage.setItem(CACHE_KEY, JSON.stringify({
-        heroes: heroes.map(({ photos: _photos, ...hero }) => hero),
+        heroes: heroes.map((hero) => ({
+          id: hero.id,
+          name: hero.name,
+          relation: hero.relation,
+          appearance: hero.appearance,
+        })),
         story,
         wishes,
         scenes,

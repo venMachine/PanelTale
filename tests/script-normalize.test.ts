@@ -258,7 +258,7 @@ describe("normalizeComicScript", () => {
   });
 
   it("transforms exactly 19 criticalAreas arrays to rect objects", () => {
-    const { value, changes } = normalizeComicScript(rawScript);
+    const { changes } = normalizeComicScript(rawScript);
     const criticalChanges = changes.filter((c) => c.kind === "criticalAreas");
     expect(criticalChanges).toHaveLength(19);
   });

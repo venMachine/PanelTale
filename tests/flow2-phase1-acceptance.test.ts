@@ -21,11 +21,12 @@ let runFlow2FullJob: typeof import("../src/lib/flow2").runFlow2FullJob;
 let runFlow2PhotoCleanup: typeof import("../src/lib/flow2").runFlow2PhotoCleanup;
 let FakeFlow2ImageProvider: typeof import("../src/lib/flow2").FakeFlow2ImageProvider;
 let buildFlow2CoverPrompt: typeof import("../src/lib/flow2").buildFlow2CoverPrompt;
-let buildFlow2PagePrompt: typeof import("../src/lib/flow2").buildFlow2PagePrompt;
+
 let ensureCharacterSheets: typeof import("../src/lib/flow2").ensureCharacterSheets;
 let runVlmQa: typeof import("../src/lib/flow2").runVlmQa;
 let annotateSafeZones: typeof import("../src/lib/flow2").annotateSafeZones;
 let loadFlow2ImageReferences: typeof import("../src/lib/flow2/image-provider").loadFlow2ImageReferences;
+let flow2StoryJsonSchema: typeof import("../src/lib/flow2/types").flow2StoryJsonSchema;
 
 const createdOrders: string[] = [];
 
@@ -71,6 +72,13 @@ async function makeOrderWithStory(overrides: Record<string, unknown> = {}) {
   return order;
 }
 
+async function getComicScript(orderId: string) {
+  const saved = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+  const story = flow2StoryJsonSchema.parse(saved.storyJson);
+  if (!story.script) throw new Error("Test story has no script");
+  return story.script;
+}
+
 beforeAll(async () => {
   ({ db } = await import("../src/lib/db"));
   ({ storage } = await import("../src/lib/storage"));
@@ -82,11 +90,12 @@ beforeAll(async () => {
   runFlow2PhotoCleanup = flow2.runFlow2PhotoCleanup;
   FakeFlow2ImageProvider = flow2.FakeFlow2ImageProvider;
   buildFlow2CoverPrompt = flow2.buildFlow2CoverPrompt;
-  buildFlow2PagePrompt = flow2.buildFlow2PagePrompt;
+
   ensureCharacterSheets = flow2.ensureCharacterSheets;
   runVlmQa = flow2.runVlmQa;
   annotateSafeZones = flow2.annotateSafeZones;
   ({ loadFlow2ImageReferences } = await import("../src/lib/flow2/image-provider"));
+  ({ flow2StoryJsonSchema } = await import("../src/lib/flow2/types"));
 });
 
 afterAll(async () => {
@@ -105,8 +114,7 @@ afterAll(async () => {
 describe("acceptance: in-image prompt mode", () => {
   it("default in-image: model draws text and speech bubbles inside image", async () => {
     const order = await makeOrderWithStory();
-    const storyJson = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const script = storyJson.script;
+    const script = await getComicScript(order.id);
 
     const prompt = buildFlow2CoverPrompt({ script, styleId: "manga", occasion: "birthday" });
     expect(prompt).toContain("rendered directly inside the image");
@@ -115,8 +123,7 @@ describe("acceptance: in-image prompt mode", () => {
 
   it("in-image mode: render text inside safeZone", async () => {
     const order = await makeOrderWithStory();
-    const storyJson = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const script = storyJson.script;
+    const script = await getComicScript(order.id);
 
     const prompt = buildFlow2CoverPrompt({ script, styleId: "manga", occasion: "birthday", textMode: "in-image" });
     expect(prompt).toContain("rendered directly inside the image");
@@ -125,8 +132,7 @@ describe("acceptance: in-image prompt mode", () => {
 
   it("retryInstruction appended to prompt", async () => {
     const order = await makeOrderWithStory();
-    const storyJson = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const script = storyJson.script;
+    const script = await getComicScript(order.id);
 
     const prompt = buildFlow2CoverPrompt({
       script, styleId: "manga", occasion: "birthday",

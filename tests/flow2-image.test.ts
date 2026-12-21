@@ -19,12 +19,13 @@ let runFlow2StoryJob: typeof import("../src/lib/flow2").runFlow2StoryJob;
 let FakeFlow2StoryProvider: typeof import("../src/lib/flow2").FakeFlow2StoryProvider;
 let runFlow2CoverJob: typeof import("../src/lib/flow2").runFlow2CoverJob;
 let runFlow2FullJob: typeof import("../src/lib/flow2").runFlow2FullJob;
-let runFlow2PhotoCleanup: typeof import("../src/lib/flow2").runFlow2PhotoCleanup;
+
 let FakeFlow2ImageProvider: typeof import("../src/lib/flow2").FakeFlow2ImageProvider;
 let buildFlow2CoverPrompt: typeof import("../src/lib/flow2").buildFlow2CoverPrompt;
 let buildFlow2PagePrompt: typeof import("../src/lib/flow2").buildFlow2PagePrompt;
 let assertImagePromptClean: typeof import("../src/lib/flow2").assertImagePromptClean;
 let FLOW2_IMAGE_MODELS: typeof import("../src/lib/flow2").FLOW2_IMAGE_MODELS;
+let flow2StoryJsonSchema: typeof import("../src/lib/flow2/types").flow2StoryJsonSchema;
 
 const createdOrders: string[] = [];
 
@@ -70,6 +71,13 @@ async function makeOrderWithStory(overrides: Record<string, unknown> = {}) {
   return order;
 }
 
+async function getComicScript(orderId: string) {
+  const saved = await db.order.findUniqueOrThrow({ where: { id: orderId } });
+  const story = flow2StoryJsonSchema.parse(saved.storyJson);
+  if (!story.script) throw new Error("Test story has no script");
+  return story.script;
+}
+
 /**
  * Helper: создаёт order со story, запускает cover-job, затем выставляет PAID
  * (в реальности оплата происходит между cover и full).
@@ -90,12 +98,13 @@ beforeAll(async () => {
   FakeFlow2StoryProvider = flow2.FakeFlow2StoryProvider;
   runFlow2CoverJob = flow2.runFlow2CoverJob;
   runFlow2FullJob = flow2.runFlow2FullJob;
-  runFlow2PhotoCleanup = flow2.runFlow2PhotoCleanup;
+
   FakeFlow2ImageProvider = flow2.FakeFlow2ImageProvider;
   buildFlow2CoverPrompt = flow2.buildFlow2CoverPrompt;
   buildFlow2PagePrompt = flow2.buildFlow2PagePrompt;
   assertImagePromptClean = flow2.assertImagePromptClean;
   FLOW2_IMAGE_MODELS = flow2.FLOW2_IMAGE_MODELS;
+  ({ flow2StoryJsonSchema } = await import("../src/lib/flow2/types"));
 });
 
 afterAll(async () => {
@@ -119,8 +128,7 @@ describe("flow2 image: модели", () => {
 describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () => {
   it("cover prompt содержит панели, visual, shot, composition, safeZone, criticalAreas, continuity", async () => {
     const order = await makeOrderWithStory();
-    const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const comicScript = script.script;
+    const comicScript = await getComicScript(order.id);
 
     const prompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
     expect(prompt).toContain("Cover artwork");
@@ -135,8 +143,7 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
 
   it("page prompt содержит action, emotion, safeZone, appearanceEvent или запрет изменений", async () => {
     const order = await makeOrderWithStory();
-    const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const comicScript = script.script;
+    const comicScript = await getComicScript(order.id);
 
     const prompt = buildFlow2PagePrompt({ script: comicScript, styleId: "manga", pageNumber: 1 });
     expect(prompt).toContain("Comic page 1");
@@ -151,8 +158,7 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
 
   it("по умолчанию промпт требует текст и облачка внутри изображения", async () => {
     const order = await makeOrderWithStory();
-    const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const comicScript = script.script;
+    const comicScript = await getComicScript(order.id);
 
     const prompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
     expect(prompt).toContain("rendered directly inside the image");
@@ -162,8 +168,7 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
 
   it("промпт НЕ содержит photoKeys или server references", async () => {
     const order = await makeOrderWithStory();
-    const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const comicScript = script.script;
+    const comicScript = await getComicScript(order.id);
 
     const prompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
     expect(prompt).not.toContain("photoKeys");
@@ -180,8 +185,7 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
 
   it("использует отдельные правила манги, сказки и вебтуна вместо общего цветного superhero-промпта", async () => {
     const order = await makeOrderWithStory();
-    const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
-    const comicScript = script.script;
+    const comicScript = await getComicScript(order.id);
     const cases = [
       {
         styleId: "manga",
@@ -292,7 +296,7 @@ describe("flow2 cover-job: fallback по моделям", () => {
     expect(revision.status).toBe("cover_ready");
     expect(revision.lastSuccessPage).toBe(0);
 
-    const profileJson = revision.profileJson as any;
+    const profileJson = revision.profileJson as Record<string, unknown>;
     expect(profileJson.version).toBe(1);
     expect(profileJson.modelId).toBe("gpt-image-2.6-sunburst");
     expect(profileJson.resolution).toBe("2K");
@@ -318,7 +322,7 @@ describe("flow2 cover-job: fallback по моделям", () => {
     const order = await makeOrderWithStory();
     const providers = [new FakeFlow2ImageProvider("gpt-image-2.6-sunburst")];
 
-    const result = await runFlow2CoverJob(order.id, { providers });
+    await runFlow2CoverJob(order.id, { providers });
 
     const generations = await db.generation.findMany({ where: { orderId: order.id, kind: "COVER" } });
     const succeededGens = generations.filter((g) => g.status === "SUCCEEDED");
@@ -604,7 +608,7 @@ describe("flow2 image: requestId/costRub/requestMeta сохраняются", ()
       where: { orderId: order.id, kind: "COVER", status: "SUCCEEDED" },
     });
     expect(gens.length).toBe(1);
-    const meta = gens[0]!.requestMeta as any;
+    const meta = gens[0]!.requestMeta as { requestId?: string };
     expect(meta.requestId).toBeTruthy();
     expect(meta.requestId).toContain("fake-");
   });

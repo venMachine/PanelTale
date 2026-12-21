@@ -19,10 +19,12 @@ build/
 .cache/
 .turbo/
 
-# Tests and coverage
+# Tests, coverage and ad-hoc verification output
 coverage/
 test-results/
 playwright-report/
+test-output/
+output/
 tests/.tmp/
 
 # Local runtime data and uploads
@@ -37,6 +39,7 @@ storage/
 # Logs and temporary files
 *.log
 *.tsbuildinfo
+.eslintcache
 .tmp-*
 npm-debug.log*
 yarn-debug.log*
@@ -52,6 +55,3 @@ Thumbs.db
 # Certificates and local deployment metadata
 *.pem
 .vercel/
-
-# Generated Next.js types
-next-env.d.ts

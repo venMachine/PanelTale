@@ -3,7 +3,7 @@ import path from "node:path";
 import { AITunnelError } from "../aitunnel";
 import { chatJsonStreamOnce } from "../aitunnel-stream";
 import { parseComicScript, type ComicScript } from "../generation/script";
-import { normalizeComicScript, hashComicScript } from "../generation/script-normalize";
+import { normalizeComicScript } from "../generation/script-normalize";
 import { FakeComicScriptWriter } from "../generation/fake-script-writer";
 import { createFileScriptStreamSink } from "../generation/script-stream-store";
 import { buildFlow2StoryPrompt, assertPromptIsTextOnly } from "./prompts";

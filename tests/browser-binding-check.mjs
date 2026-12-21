@@ -105,7 +105,7 @@ await login(pageC, otherLogin);
 await pageC.waitForTimeout(2000);
 check("C: другой пользователь не видит заказ", (await pageC.locator(".order-row").count()) === 0);
 
-const claimForeign = await pageC.evaluate(async ({ api, draftId, token, csrfUrl }) => {
+const claimForeign = await pageC.evaluate(async ({ api, draftId, token }) => {
   const me = await fetch(`${api}/api/account/me`, { credentials: "include" });
   const { csrfToken } = await me.json();
   return fetch(`${api}/api/account/claim`, {

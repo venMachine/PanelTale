@@ -182,10 +182,6 @@ function overlaps(a: PanelRect, b: PanelRect) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-function allScriptPanels(script: ComicScript) {
-  return [...script.cover.panels, ...script.pages.flatMap((page) => page.panels)];
-}
-
 export function parseComicScript(value: unknown, expected?: ComicScriptExpectation): ComicScript {
   const script = comicScriptSchema.parse(value);
   if (expected) {

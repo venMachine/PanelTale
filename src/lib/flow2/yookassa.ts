@@ -67,7 +67,7 @@ export class ProductionYooKassaProvider implements YooKassaPaymentProvider {
     });
 
     if (!response.ok) {
-      const text = await response.text().catch(() => "");
+      await response.body?.cancel().catch(() => undefined);
       throw new YooKassaApiError(`YooKassa create payment failed: ${response.status}`, response.status);
     }
 

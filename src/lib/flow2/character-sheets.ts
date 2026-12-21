@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { db } from "../db";
 import { storage } from "../storage";
 import { createAdminEvent } from "../admin-events";
-import type { Flow2ImageProvider, Flow2ImageArtifact } from "./image-provider";
+import type { Flow2ImageProvider } from "./image-provider";
 import { assertImagePromptClean } from "./image-prompts";
 
 /**

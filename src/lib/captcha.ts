@@ -1,5 +1,3 @@
-import { env } from "./env";
-
 /**
  * Yandex SmartCaptcha server-side validation.
  *

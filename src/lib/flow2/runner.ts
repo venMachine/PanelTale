@@ -6,7 +6,6 @@ import { parseComicScript, type ComicScript } from "../generation/script";
 import { availabilityFromError } from "../generation/availability";
 import {
   FLOW2_STORY_MODELS,
-  type Flow2ModelId,
   type Flow2StoryInput,
   type Flow2StoryJson,
   type Flow2StoryProgress,

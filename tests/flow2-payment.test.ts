@@ -87,11 +87,11 @@ async function makeOrder(overrides: Record<string, unknown> = {}) {
 }
 
 function fakeRequireDraft(order: Record<string, unknown>) {
-  return async (_id: string, _req: Request) => order as any;
+  return async () => order as unknown as import("../src/lib/flow2/checkout-handler").OrderForCheckout;
 }
 
 function fakeRequireUser(user: { id: string; email: string }) {
-  return async (_req: Request) => user;
+  return async () => user;
 }
 
 beforeAll(async () => {
@@ -542,7 +542,7 @@ describe("ownership / CSRF", () => {
         db,
         paymentProvider: provider,
         requireUser: requireUserFn,
-        requireDraft: async (id, r) => requireDraftFn(id, r) as any,
+        requireDraft: async (id, r) => requireDraftFn(id, r),
       },
     );
     expect(res.status).toBe(404);
@@ -563,7 +563,7 @@ describe("ownership / CSRF", () => {
         db,
         paymentProvider: provider,
         requireUser: requireUserFn,
-        requireDraft: async (id, r) => requireDraftFn(id, r) as any,
+        requireDraft: async (id, r) => requireDraftFn(id, r),
       },
     );
     expect(res.status).toBe(403);
@@ -580,7 +580,7 @@ describe("ownership / CSRF", () => {
         db,
         paymentProvider: provider,
         requireUser: requireUserFn,
-        requireDraft: async (id, r) => requireDraftFn(id, r) as any,
+        requireDraft: async (id, r) => requireDraftFn(id, r),
       },
     );
     expect(res.status).toBe(401);
