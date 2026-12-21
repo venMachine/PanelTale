@@ -545,7 +545,10 @@
       "coverAlt": "Cover of «{title}»",
       "loading": "Loading page…",
       "imageError": "This page could not be loaded. Close the reader and try again.",
-      "empty": "This comic has no pages yet."
+      "empty": "This comic has no pages yet.",
+      "zoomIn": "Zoom in",
+      "zoomFit": "Fit to screen",
+      "thumbnails": "Pages"
     },
     "edit": {
       "edit": "Edit",

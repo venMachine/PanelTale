@@ -545,7 +545,10 @@
       "coverAlt": "《{title}》封面",
       "loading": "正在加载页面…",
       "imageError": "页面加载失败。请关闭阅读器后重试。",
-      "empty": "这本漫画还没有页面。"
+      "empty": "这本漫画还没有页面。",
+      "zoomIn": "放大",
+      "zoomFit": "适应屏幕",
+      "thumbnails": "页面"
     },
     "edit": {
       "edit": "编辑",
