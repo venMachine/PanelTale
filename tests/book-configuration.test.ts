@@ -15,8 +15,23 @@ function config(styleId: string, pageCount: number) {
 }
 
 describe.each(BOOK_STYLE_RULE_LIST)("$id: общие диапазоны", ({ id, minPages, maxPages, pageStep, defaultPageCount }) => {
+  it("принимает тестовый объём 2 страницы", () => {
+    expect(getAllowedPages(id)).toContain(2);
+    expect(isAllowedPageCount(id, 2)).toBe(true);
+    expect(() => validateConfig(config(id, 2))).not.toThrow();
+    expect(checkOrderConfiguration({ status: "DRAFT", ...config(id, 2) })).toEqual({
+      ok: true,
+      styleId: id,
+      pageCount: 2,
+      productKind: "DIGITAL",
+    });
+    expect(isAllowedPageCount(id, 1)).toBe(false);
+    expect(isAllowedPageCount(id, 3)).toBe(false);
+  });
+
   it(`принимает ${minPages}, ${maxPages} и default ${defaultPageCount}`, () => {
-    expect(getAllowedPages(id)[0]).toBe(minPages);
+    expect(getAllowedPages(id)[0]).toBe(2);
+    expect(getAllowedPages(id)[1]).toBe(minPages);
     expect(getAllowedPages(id).at(-1)).toBe(maxPages);
     expect(getDefaultPageCount(id)).toBe(defaultPageCount);
     for (const pageCount of [minPages, maxPages, defaultPageCount]) {
@@ -33,7 +48,7 @@ describe.each(BOOK_STYLE_RULE_LIST)("$id: общие диапазоны", ({ id,
   });
 
   it("сохраняет существующий шаг и отклоняет дробные значения", () => {
-    expect(getAllowedPages(id)[1]).toBe(minPages + pageStep);
+    expect(getAllowedPages(id)[2]).toBe(minPages + pageStep);
     expect(isAllowedPageCount(id, minPages + 1)).toBe(false);
     expect(isAllowedPageCount(id, minPages + 0.5)).toBe(false);
     expect(() => validateConfig(config(id, minPages + 0.5))).toThrow();

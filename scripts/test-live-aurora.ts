@@ -3,7 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { AitunnelFlow2ImageProvider } from "../src/lib/flow2/image-provider";
 import { buildFlow2PagePrompt } from "../src/lib/flow2/image-prompts";
-import { generateWithVlmAndTypeset } from "../src/lib/flow2/generate-with-vlm";
+import { generateWithVlm } from "../src/lib/flow2/generate-with-vlm";
 import { parseComicScript, type ComicScript } from "../src/lib/generation/script";
 
 const orderId = "test-aurora-cablecar";
@@ -222,12 +222,12 @@ async function main() {
     script,
     pageNumber: 1,
     styleId: "fantasy",
-    textMode: "art-only",
+    textMode: "in-image",
   });
 
   const provider = new AitunnelFlow2ImageProvider(modelId, { explicitStart: true });
   const started = Date.now();
-  const result = await generateWithVlmAndTypeset({
+  const result = await generateWithVlm({
     provider,
     modelId,
     prompt,
@@ -239,7 +239,6 @@ async function main() {
     script,
     orderId,
     revision,
-    textMode: "art-only",
     maxRetries: 1,
     context: `Page 1/1, style=modern-superhero, test=${orderId}`,
   });

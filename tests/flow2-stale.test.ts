@@ -48,20 +48,31 @@ async function makeOrder() {
     locale: "ru",
     heroes: [{ name: "Старое имя", role: "", description: "Розовые волосы" }],
     wishes: "Новая история",
-  }, { providers: [new FakeFlow2StoryProvider("gpt-6.2-sol")] });
+  }, { providers: [new FakeFlow2StoryProvider("gemini-helium")] });
   return order;
 }
 
 describe("flow2 story_stale", () => {
-  it("изменение героя делает сценарий устаревшим", async () => {
+  it("готовый сюжет замораживает заказ и запрещает изменение героя", async () => {
     const created = await makeOrder();
     const order = await db.order.findUniqueOrThrow({ where: { id: created.id }, include: { characters: true, consents: true } });
     const response = await applyDraftPatch(order, new Request("http://test.local", { headers: { "x-draft-token": order.guestToken } }), {
       heroes: [{ position: 0, name: "Новое имя", role: "", description: "Розовые волосы" }],
     });
-    expect(response.status).toBe(200);
-    const fresh = await db.order.findUniqueOrThrow({ where: { id: order.id } });
-    expect((fresh.storyJson as { status?: string }).status).toBe("story_stale");
+    expect(response.status).toBe(409);
+    const fresh = await db.order.findUniqueOrThrow({ where: { id: order.id }, include: { characters: true } });
+    expect((fresh.storyJson as { status?: string }).status).toBe("story_ready");
+    expect(fresh.characters[0]?.name).toBe("Старое имя");
+  });
+
+  it("готовый сюжет запрещает повторную генерацию и изменение wishes", async () => {
+    const created = await makeOrder();
+    const before = await db.order.findUniqueOrThrow({ where: { id: created.id } });
+    const response = await generateStory(new Request("http://test.local", { method: "POST", headers: { "content-type": "application/json", "x-draft-token": before.guestToken }, body: JSON.stringify({ wishes: "Другие пожелания" }) }), { params: Promise.resolve({ id: before.id }) });
+    expect(response.status).toBe(409);
+    const after = await db.order.findUniqueOrThrow({ where: { id: before.id } });
+    expect((after.storyJson as { status?: string }).status).toBe("story_ready");
+    expect((after.storyAnswers as { wishes?: string }).wishes).toBe("Новая история");
   });
 
   it("после трёх попыток API не создаёт четвёртую", async () => {
@@ -69,7 +80,7 @@ describe("flow2 story_stale", () => {
     await db.order.update({
       where: { id: order.id },
       data: {
-        storyJson: { flowVersion: 2, status: "story_ready", attempts: 3, revision: 3, title: null, logline: null, script: null, scriptHash: null, modelId: null, requestId: null, costRub: null, error: null },
+        storyJson: { flowVersion: 2, status: "story_error", attempts: 3, revision: 3, title: null, logline: null, script: null, scriptHash: null, modelId: null, requestId: null, costRub: null, error: null },
       },
     });
     const response = await generateStory(new Request("http://test.local", { method: "POST", headers: { "content-type": "application/json", "x-draft-token": order.guestToken }, body: JSON.stringify({ wishes: "Ещё одна" }) }), { params: Promise.resolve({ id: order.id }) });

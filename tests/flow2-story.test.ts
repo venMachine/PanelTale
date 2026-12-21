@@ -71,18 +71,48 @@ afterAll(async () => {
   rmSync(storageDir, { recursive: true, force: true });
 });
 
+describe("flow2 story: лимит пользовательских запусков", () => {
+  it("allows one user attempt", () => {
+    expect(FLOW2_MAX_ATTEMPTS).toBe(1);
+  });
+});
+
 describe("flow2 story: fallback по моделям", () => {
-  it("использует 3 модели последовательно: gpt-6.2-sol → claude-sonnet-4.6 → gpt-6.1-sol", async () => {
-    expect(FLOW2_STORY_MODELS).toEqual(["gpt-6.2-sol", "claude-sonnet-4.6", "gpt-6.1-sol"]);
-    expect(FLOW2_MAX_ATTEMPTS).toBe(3);
+  it("использует 3 модели последовательно: gemini-helium → qwen4-max → deepseek-v4.1-flash-1214", async () => {
+    expect(FLOW2_STORY_MODELS).toEqual(["gemini-helium", "qwen4-max", "deepseek-v4.1-flash-1214"]);
+  });
+
+  it("при успехе первой модели не вызывает остальные", async () => {
+    const order = await makeOrder();
+    const providers = [
+      new FakeFlow2StoryProvider("gemini-helium"),
+      new FakeFlow2StoryProvider("qwen4-max"),
+      new FakeFlow2StoryProvider("deepseek-v4.1-flash-1214"),
+    ];
+    const input = {
+      occasion: "birthday",
+      styleId: "manga",
+      pageCount: 4,
+      locale: "ru" as const,
+      heroes: [{ name: "Маша", role: "Жена", description: "Рыжая" }],
+      wishes: "История о любви",
+    };
+
+    const result = await runFlow2StoryJob(order.id, 1, input, { providers });
+
+    expect(result.status).toBe("story_ready");
+    expect(result.modelId).toBe("gemini-helium");
+    expect(providers[0]!.calls).toBe(1);
+    expect(providers[1]!.calls).toBe(0);
+    expect(providers[2]!.calls).toBe(0);
   });
 
   it("при unavailable первой модели переходит ко второй", async () => {
     const order = await makeOrder();
     const providers = [
-      new FakeFlow2StoryProvider("gpt-6.2-sol", { failMode: "unavailable" }),
-      new FakeFlow2StoryProvider("claude-sonnet-4.6"),
-      new FakeFlow2StoryProvider("gpt-6.1-sol"),
+      new FakeFlow2StoryProvider("gemini-helium", { failMode: "unavailable" }),
+      new FakeFlow2StoryProvider("qwen4-max"),
+      new FakeFlow2StoryProvider("deepseek-v4.1-flash-1214"),
     ];
 
     const input = {
@@ -97,7 +127,7 @@ describe("flow2 story: fallback по моделям", () => {
     const result = await runFlow2StoryJob(order.id, 1, input, { providers });
 
     expect(result.status).toBe("story_ready");
-    expect(result.modelId).toBe("claude-sonnet-4.6");
+    expect(result.modelId).toBe("qwen4-max");
     expect(result.attempts).toBe(1);
     expect(providers[0]!.calls).toBe(1);
     expect(providers[1]!.calls).toBe(1);
@@ -107,9 +137,9 @@ describe("flow2 story: fallback по моделям", () => {
   it("при ошибке первой модели переходит ко второй", async () => {
     const order = await makeOrder();
     const providers = [
-      new FakeFlow2StoryProvider("gpt-6.2-sol", { failMode: "error" }),
-      new FakeFlow2StoryProvider("claude-sonnet-4.6"),
-      new FakeFlow2StoryProvider("gpt-6.1-sol"),
+      new FakeFlow2StoryProvider("gemini-helium", { failMode: "error" }),
+      new FakeFlow2StoryProvider("qwen4-max"),
+      new FakeFlow2StoryProvider("deepseek-v4.1-flash-1214"),
     ];
 
     const input = {
@@ -124,8 +154,31 @@ describe("flow2 story: fallback по моделям", () => {
     const result = await runFlow2StoryJob(order.id, 1, input, { providers });
 
     expect(result.status).toBe("story_ready");
-    expect(result.modelId).toBe("claude-sonnet-4.6");
+    expect(result.modelId).toBe("qwen4-max");
     expect(result.attempts).toBe(1);
+  });
+
+  it("при ошибках первых двух моделей создаёт весь сюжет третьей", async () => {
+    const order = await makeOrder();
+    const providers = [
+      new FakeFlow2StoryProvider("gemini-helium", { failMode: "error" }),
+      new FakeFlow2StoryProvider("qwen4-max", { failMode: "unavailable" }),
+      new FakeFlow2StoryProvider("deepseek-v4.1-flash-1214"),
+    ];
+    const input = {
+      occasion: "birthday",
+      styleId: "manga",
+      pageCount: 4,
+      locale: "ru" as const,
+      heroes: [{ name: "Маша", role: "Жена", description: "Рыжая" }],
+      wishes: "История о любви",
+    };
+
+    const result = await runFlow2StoryJob(order.id, 1, input, { providers });
+
+    expect(result.status).toBe("story_ready");
+    expect(result.modelId).toBe("deepseek-v4.1-flash-1214");
+    expect(providers.map((provider) => provider.calls)).toEqual([1, 1, 1]);
   });
 });
 
@@ -135,9 +188,9 @@ describe("flow2 story: все ошибки", () => {
       storyAnswers: { meeting: "В кофейне", likes: "Горы", wishes: "История о любви" },
     });
     const providers = [
-      new FakeFlow2StoryProvider("gpt-6.2-sol", { failMode: "error" }),
-      new FakeFlow2StoryProvider("claude-sonnet-4.6", { failMode: "error" }),
-      new FakeFlow2StoryProvider("gpt-6.1-sol", { failMode: "error" }),
+      new FakeFlow2StoryProvider("gemini-helium", { failMode: "error" }),
+      new FakeFlow2StoryProvider("qwen4-max", { failMode: "error" }),
+      new FakeFlow2StoryProvider("deepseek-v4.1-flash-1214", { failMode: "error" }),
     ];
 
     const input = {
@@ -162,14 +215,14 @@ describe("flow2 story: все ошибки", () => {
   });
 });
 
-describe("flow2 story: максимум 3 попытки", () => {
-  it("не превышает FLOW2_MAX_ATTEMPTS", async () => {
+describe("flow2 story: один запрос к каждой модели", () => {
+  it("при ошибках вызывает три модели по одному разу и останавливается", async () => {
     const order = await makeOrder();
     const providers = [
-      new FakeFlow2StoryProvider("gpt-6.2-sol", { failMode: "error" }),
-      new FakeFlow2StoryProvider("claude-sonnet-4.6", { failMode: "error" }),
-      new FakeFlow2StoryProvider("gpt-6.1-sol", { failMode: "error" }),
-      new FakeFlow2StoryProvider("gpt-6.2-sol", { failMode: "error" }), // 4-й провайдер не должен вызываться
+      new FakeFlow2StoryProvider("gemini-helium", { failMode: "error" }),
+      new FakeFlow2StoryProvider("qwen4-max", { failMode: "error" }),
+      new FakeFlow2StoryProvider("deepseek-v4.1-flash-1214", { failMode: "error" }),
+      new FakeFlow2StoryProvider("gemini-helium", { failMode: "error" }), // 4-й провайдер не должен вызываться
     ];
 
     const input = {
@@ -185,7 +238,10 @@ describe("flow2 story: максимум 3 попытки", () => {
 
     expect(result.status).toBe("story_error");
     expect(result.attempts).toBe(1);
-    expect(providers[3]!.calls).toBe(0); // 4-й провайдер не вызывался
+    expect(providers[0]!.calls).toBe(1);
+    expect(providers[1]!.calls).toBe(1);
+    expect(providers[2]!.calls).toBe(1);
+    expect(providers[3]!.calls).toBe(0);
   });
 });
 
@@ -319,7 +375,7 @@ describe("flow2 story: prompt без фото и секретов", () => {
 describe("flow2 story: без typesetting", () => {
   it("runFlow2StoryJob не вызывает typesetting", async () => {
     const order = await makeOrder();
-    const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+    const providers = [new FakeFlow2StoryProvider("gemini-helium")];
 
     const input = {
       occasion: "birthday",
@@ -347,7 +403,7 @@ describe("flow2 story: без typesetting", () => {
 describe("flow2 story: чтение состояния и скрипта", () => {
   it("readFlow2StoryState возвращает статус без приватных данных", async () => {
     const order = await makeOrder();
-    const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+    const providers = [new FakeFlow2StoryProvider("gemini-helium")];
 
     const input = {
       occasion: "birthday",
@@ -364,7 +420,7 @@ describe("flow2 story: чтение состояния и скрипта", () =>
     expect(state).not.toBeNull();
     expect(state!.status).toBe("story_ready");
     expect(state!.title).toBeTruthy();
-    expect(state!.modelId).toBe("gpt-6.2-sol");
+    expect(state!.modelId).toBe("gemini-helium");
 
     // Не должно быть script, scriptHash в API ответе
     expect((state as Record<string, unknown>).script).toBeUndefined();
@@ -373,7 +429,7 @@ describe("flow2 story: чтение состояния и скрипта", () =>
 
   it("readFlow2StoryScript возвращает ComicScript для full-comic", async () => {
     const order = await makeOrder();
-    const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+    const providers = [new FakeFlow2StoryProvider("gemini-helium")];
 
     const input = {
       occasion: "birthday",
@@ -397,7 +453,7 @@ describe("flow2 story: чтение состояния и скрипта", () =>
 describe("flow2 story: прогресс по факту", () => {
   it("вызывает onProgress с правильными этапами", async () => {
     const order = await makeOrder();
-    const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+    const providers = [new FakeFlow2StoryProvider("gemini-helium")];
     const progressCalls: string[] = [];
 
     const input = {
@@ -421,5 +477,27 @@ describe("flow2 story: прогресс по факту", () => {
     expect(progressCalls).toContain("building_panels");
     expect(progressCalls).toContain("saving");
     expect(progressCalls).toContain("story_ready");
+  });
+});
+
+describe("flow2 story: строгий JSON-контракт в prompt", () => {
+  it("фиксирует arc, строковый costumeColors, абсолютные координаты и типы панелей", () => {
+    const prompt = buildFlow2StoryPrompt({
+      occasion: "Новый год",
+      styleId: "superheroes",
+      pageCount: 5,
+      locale: "ru",
+      heroes: [{ name: "Джесика", role: "Героиня", description: "девочка" }],
+      wishes: "Про метель и звезду",
+    });
+    expect(prompt).toContain('"arc": {');
+    expect(prompt).toContain('"costumeColors": string | null');
+    expect(prompt).toContain("NEVER an array");
+    expect(prompt).toContain("normalized to the FULL PAGE size");
+    expect(prompt).toContain("NEVER relative to the panel");
+    expect(prompt).toContain('"silent": speaker=null, text=null, safeZone=null, tailTarget=null');
+    expect(prompt).toContain('type="cover-title"');
+    expect(prompt).toContain('Cover panels: only "cover-title" or "caption" allowed (NO dedication, NO dialogue, NO silent)');
+    expect(prompt).toContain("continuity.previousPanelId");
   });
 });

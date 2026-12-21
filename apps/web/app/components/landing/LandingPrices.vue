@@ -1,29 +1,20 @@
 <script setup lang="ts">
-import { formatRetailPrice, getAllowedPages, getRetailPrice, PRICING_STYLES, type BookFormat, type ComicStyleId } from "~/data/pricing";
+import { formatRetailPrice, getRetailPrice, type BookFormat } from "~/data/pricing";
 const { t, locale } = useI18n();
 const localePath = useLocalePath();
 const root = ref<HTMLElement | null>(null);
-const selectedStyle = ref<ComicStyleId>("superhero");
-const selectedPages = ref(20);
-const pageOptions = computed(() => getAllowedPages(selectedStyle.value));
-const selectedPrice = computed(() => ({
-  print: getRetailPrice(selectedStyle.value, selectedPages.value, "print"),
-  digital: getRetailPrice(selectedStyle.value, selectedPages.value, "digital"),
-}));
-const selectionSummary = computed(() => t("prices.selection", {
-  style: t(`styles.items.${selectedStyle.value}.name`),
-  pages: selectedPages.value,
-}));
+const selectedStyle = "superhero";
+const selectedPages = 20;
+const selectedPrice = {
+  print: getRetailPrice(selectedStyle, selectedPages, "print"),
+  digital: getRetailPrice(selectedStyle, selectedPages, "digital"),
+};
 const formatPrice = (value: number) => formatRetailPrice(value, locale.value);
 const offerPath = (format: BookFormat) =>
   localePath({
     path: "/create/occasion",
-    query: { s: selectedStyle.value, p: selectedPages.value, f: format },
+    query: { s: selectedStyle, p: selectedPages, f: format },
   });
-
-watch(selectedStyle, () => {
-  if (!pageOptions.value.includes(selectedPages.value)) selectedPages.value = pageOptions.value[0]!;
-});
 
 useGsapReveal(root, (gsap, rootElement) => {
   const media = gsap.matchMedia();
@@ -42,10 +33,7 @@ useGsapReveal(root, (gsap, rootElement) => {
         { x: 0, scale: 1, ease: "none" }, 0)
       .fromTo(rootElement.querySelector(".offer:not(.offer--main)"),
         { x: 26, scale: 0.97, transformOrigin: "50% 30%" },
-        { x: 0, scale: 1, ease: "none" }, 0)
-      .fromTo(rootElement.querySelector(".price-config"),
-        { y: 14 },
-        { y: 0, ease: "none" }, 0);
+        { x: 0, scale: 1, ease: "none" }, 0);
   });
   media.add("(max-width: 1023px)", () => {
     const timeline = gsap.timeline({
@@ -62,9 +50,6 @@ useGsapReveal(root, (gsap, rootElement) => {
         { y: 0, ease: "none" }, 0)
       .fromTo(rootElement.querySelector(".offer:not(.offer--main)"),
         { y: 40 },
-        { y: 0, ease: "none" }, 0)
-      .fromTo(rootElement.querySelector(".price-config"),
-        { y: 14 },
         { y: 0, ease: "none" }, 0);
   });
   return () => media.revert();
@@ -76,27 +61,6 @@ useGsapReveal(root, (gsap, rootElement) => {
     <div class="container">
       <div class="section-head">
         <h2 id="prices-title" class="h1">{{ t("prices.title") }}</h2>
-        <p class="lead">{{ t("prices.lead") }}</p>
-      </div>
-      <div class="price-config" role="group" :aria-label="t('prices.configLabel')">
-        <label class="price-config__field">
-          <span>{{ t("prices.styleLabel") }}</span>
-          <select v-model="selectedStyle" :aria-label="t('prices.styleLabel')">
-            <option v-for="style in PRICING_STYLES" :key="style.id" :value="style.id">
-              {{ t(`styles.items.${style.id}.name`) }}
-            </option>
-          </select>
-        </label>
-        <label class="price-config__field">
-          <span>{{ t("prices.pagesLabel") }}</span>
-          <select v-model.number="selectedPages" :aria-label="t('prices.pagesLabel')">
-            <option v-for="pages in pageOptions" :key="pages" :value="pages">
-              {{ t("prices.pagesOption", { count: pages }) }}
-            </option>
-          </select>
-        </label>
-        <p class="price-config__summary" aria-live="polite">{{ selectionSummary }}</p>
-        <p class="price-config__note">{{ t("prices.variable") }}</p>
       </div>
       <div class="prices" :class="{ 'prices--single': locale !== 'ru' }">
         <article v-if="locale === 'ru'" class="offer offer--main">
@@ -134,48 +98,6 @@ useGsapReveal(root, (gsap, rootElement) => {
 .h1 {
   font-size: var(--fs-h1);
   line-height: 1.08;
-}
-.price-config {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s5) var(--s6);
-  max-width: 720px;
-  margin-bottom: var(--s7);
-}
-.price-config__field {
-  display: grid;
-  gap: var(--s2);
-  min-width: 0;
-  font-size: var(--fs-small);
-  color: var(--ink-soft);
-}
-.price-config__field select {
-  width: 100%;
-  min-width: 0;
-  min-height: 48px;
-  padding: 10px 12px;
-  border: 1px solid rgb(28 27 46 / 0.32);
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.price-config__field select:focus-visible {
-  outline: 2px solid var(--vermilion);
-  outline-offset: 2px;
-}
-.price-config__summary {
-  grid-column: 1 / -1;
-  color: var(--ink);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-.price-config__note {
-  grid-column: 1 / -1;
-  margin-top: calc(-1 * var(--s3));
-  color: var(--ink-soft);
-  font-size: var(--fs-small);
 }
 .prices {
   display: grid;
@@ -239,13 +161,6 @@ useGsapReveal(root, (gsap, rootElement) => {
   box-shadow: none;
 }
 @media (max-width: 767px) {
-  .price-config {
-    grid-template-columns: 1fr;
-    gap: var(--s4);
-  }
-  .price-config__summary {
-    grid-column: auto;
-  }
   .prices {
     grid-template-columns: 1fr;
     gap: var(--s7);

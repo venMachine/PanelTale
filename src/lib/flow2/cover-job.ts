@@ -3,7 +3,7 @@ import { db } from "../db";
 import { createAdminEvent } from "../admin-events";
 import { previewInputHashOf } from "../draft";
 import { readFlow2StoryScript } from "./runner";
-import { buildFlow2CoverPrompt, assertImagePromptClean, type TextMode } from "./image-prompts";
+import { buildFlow2CoverPrompt, assertImagePromptClean } from "./image-prompts";
 import { checkFlow2ImageAvailability, createFlow2ImageProviders, loadFlow2ImageReferences, type Flow2ImageModelId, type Flow2ImageProvider } from "./image-provider";
 import { availabilityFromError } from "../generation/availability";
 import { createProductionProfile, type ProductionProfile } from "../generation/profile";
@@ -11,17 +11,17 @@ import { hashComicScript } from "../generation/script-normalize";
 import type { ComicScript } from "../generation/script";
 import { getPagePanels } from "./render-page";
 import { ensureCharacterSheets } from "./character-sheets";
-import { generateWithVlmAndTypeset, type VlmQaCostEntry } from "./generate-with-vlm";
+import { generateWithVlm, type VlmQaCostEntry } from "./generate-with-vlm";
 import type { VlmReviewer } from "./vlm-qa";
 
 /**
  * runFlow2CoverJob — генерация только обложки для flowVersion=2.
  *
- * Последовательность моделей: flux-3-1-image → gpt-image-2.6-sunburst → flux-3-image.
+ * Последовательность моделей: gpt-image-2.6-sunburst → flux-3-image → flux-3-1-image.
  * При unavailable/error — переход к следующей; QA-ретраи выполняются внутри выбранной модели.
  *
  * Перед генерацией: ensureCharacterSheets (лист персонажа из фото).
- * Использует generateWithVlmAndTypeset для оркестрации generate→VLM→typeset с retry.
+ * Использует generateWithVlm: модель рисует текст внутри обложки, затем VLM проверяет результат.
  *
  * Результат: ComicRevision (status=cover_ready), Page 0, Generation COVER.
  * Order → PREVIEW_READY, previewStep=ready, previewRevision/revision, previewInputHash.
@@ -29,7 +29,6 @@ import type { VlmReviewer } from "./vlm-qa";
 
 export interface RunFlow2CoverJobOptions {
   providers?: Flow2ImageProvider[];
-  textMode?: TextMode;
   vlmReviewer?: VlmReviewer;
 }
 
@@ -59,6 +58,13 @@ function profileJsonForCover(
     scriptHash,
     fallbackModelIds: [...fallbacks],
   })) as Prisma.InputJsonValue;
+}
+
+async function markCoverPreviewError(orderId: string): Promise<void> {
+  await db.order.updateMany({
+    where: { id: orderId, previewStep: "cover" },
+    data: { previewStep: "error", status: "DRAFT" },
+  }).catch(() => {});
 }
 
 export async function runFlow2CoverJob(
@@ -97,7 +103,6 @@ export async function runFlow2CoverJob(
   });
   const references = await loadFlow2ImageReferences(freshOrder);
 
-  const textMode = options.textMode ?? "art-only";
   const panels = getPagePanels(script, 0);
 
   for (const [index, provider] of providers.entries()) {
@@ -128,11 +133,11 @@ export async function runFlow2CoverJob(
         script,
         styleId: order.styleId,
         occasion: order.occasion,
-        textMode,
+        textMode: "in-image",
       });
       assertImagePromptClean(prompt);
 
-      const result = await generateWithVlmAndTypeset({
+      const result = await generateWithVlm({
         provider,
         modelId,
         prompt,
@@ -144,12 +149,11 @@ export async function runFlow2CoverJob(
         script,
         orderId,
         revision,
-        textMode,
         vlmReviewer: options.vlmReviewer,
         context: `Cover page for "${script.title}", style=${order.styleId}`,
       });
 
-      const key = result.renderResult.renderKey;
+      const key = result.pageKey;
 
       const requestMeta: Record<string, unknown> = {
         revision,
@@ -160,11 +164,11 @@ export async function runFlow2CoverJob(
       if (result.vlmCosts.length) {
         requestMeta.vlm = result.vlmCosts;
       }
-      if (result.warnings.length) {
-        requestMeta.renderWarnings = result.warnings;
-      }
       if (result.retryCount > 0) {
         requestMeta.retryCount = result.retryCount;
+      }
+      if (result.warnings.length) {
+        requestMeta.renderWarnings = result.warnings;
       }
 
       await db.$transaction([
@@ -243,13 +247,11 @@ export async function runFlow2CoverJob(
           errorReason: errorMessage,
         },
       });
-      await db.order.update({
-        where: { id: orderId },
-        data: { previewStep: "error" },
-      }).catch(() => {});
+      await markCoverPreviewError(orderId);
       return { status: "cover_error", revision, modelId: null, error: errorMessage };
     }
   }
 
+  await markCoverPreviewError(orderId);
   return { status: "cover_error", revision, modelId: null, error: "all_models_unavailable" };
 }

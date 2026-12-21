@@ -7,16 +7,17 @@ import { env } from "./env";
  * к другим файлам и не позволяет изменять черновик.
  *
  * Секрет — AUTH_SECRET. В разработке без него используется случайный
- * секрет процесса: после перезапуска backend подписи просто истекают,
- * frontend перезапрашивает черновик и получает свежие URL.
+ * секрет процесса на globalThis: Next dev загружает роуты в отдельных
+ * module registry, поэтому модульная переменная даёт разные подписи.
+ * После перезапуска backend подписи истекают, frontend получает свежие URL.
  */
-let ephemeralSecret: string | null = null;
+const secretGlobal = globalThis as typeof globalThis & { __panelTaleFileSecret?: string };
 
 function secret(): string {
   const configured = env().AUTH_SECRET;
   if (configured) return configured;
-  if (!ephemeralSecret) ephemeralSecret = randomBytes(32).toString("hex");
-  return ephemeralSecret;
+  if (!secretGlobal.__panelTaleFileSecret) secretGlobal.__panelTaleFileSecret = randomBytes(32).toString("hex");
+  return secretGlobal.__panelTaleFileSecret;
 }
 
 const DEFAULT_TTL_SEC = 3600;

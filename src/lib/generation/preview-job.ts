@@ -98,7 +98,7 @@ export async function runPreviewJob(orderId: string, options: { provider?: Previ
 
   const provider = options.provider ?? getPreviewProvider({ explicitStart: true });
   const input = buildPreviewInput(order);
-  if (!options.scriptWriter && process.env.GENERATION_PROVIDER === "aitunnel") {
+  if (!options.provider && !options.scriptWriter && process.env.GENERATION_PROVIDER === "aitunnel") {
     throw new Error("ComicScriptWriter is required for a real preview");
   }
   const scriptWriter = options.scriptWriter ?? new FakeComicScriptWriter();

@@ -82,7 +82,7 @@
       "chapter": "Style {number}",
       "selected": "You selected: {name}",
       "pagesLabel": "Book length",
-      "pagesRange": "Allowed: {min}–{max} pages, step {step}",
+      "pagesRange": "Allowed: 2 pages or {min}–{max} pages, step {step}",
       "pagesInvalidOption": "Select an allowed length",
       "pagesInvalid": "This length is not allowed for the style."
     },
@@ -189,8 +189,11 @@
         "page": "Creating the first page…",
         "ready": "Cover is ready (test adapter, not AI)",
         "error": "Preview generation failed. Your data is safe — try again.",
+        "quotaExceeded": "The free preview limit has been reached. Your story is saved, and you have not been charged for the cover.",
         "readyLive": "Cover is ready"
-      }
+      },
+      "zoomOpen": "Open cover fullscreen",
+      "zoomClose": "Close cover"
     }
   },
   "styles": {
@@ -264,15 +267,10 @@
   },
   "prices": {
     "title": "Prices",
-    "lead": "See the cover and first page before paying. Pay only if you like them.",
     "badge": "The main gift",
     "cta": "Create your comic",
-    "configLabel": "Book options",
-    "styleLabel": "Comic style",
-    "pagesLabel": "Number of pages",
     "pagesOption": "{count} pages",
     "selection": "Selected: {style}, {pages} pages",
-    "variable": "Price depends on the number of pages",
     "from": "from",
     "print": {
       "title": "Printed book",
@@ -550,7 +548,10 @@
       "coverAlt": "Cover of «{title}»",
       "loading": "Loading page…",
       "imageError": "This page could not be loaded. Close the reader and try again.",
-      "empty": "This comic has no pages yet."
+      "empty": "This comic has no pages yet.",
+      "zoomIn": "Zoom in",
+      "zoomFit": "Fit to screen",
+      "thumbnails": "Pages"
     },
     "edit": {
       "edit": "Edit",

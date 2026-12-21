@@ -81,11 +81,11 @@ export {
 } from "./photo-cleanup";
 
 export {
-  renderPageWithTypeset,
-  storeRawPage,
+  storeGeneratedPage,
   getPagePanels,
-  type RenderPageResult,
+  type StoredGeneratedPage,
 } from "./render-page";
+
 
 export {
   runVlmQa,
@@ -105,7 +105,7 @@ export {
 } from "./character-sheets";
 
 export {
-  generateWithVlmAndTypeset,
+  generateWithVlm,
   type GenerateWithVlmOptions,
   type GenerateWithVlmResult,
 } from "./generate-with-vlm";

@@ -58,7 +58,7 @@ async function makeOrderWithStory(overrides: Record<string, unknown> = {}) {
   });
   createdOrders.push(order.id);
 
-  const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+  const providers = [new FakeFlow2StoryProvider("gemini-helium")];
   const input = {
     occasion: "birthday",
     styleId: "manga",
@@ -102,16 +102,15 @@ afterAll(async () => {
   rmSync(storageDir, { recursive: true, force: true });
 });
 
-describe("acceptance: art-only prompt mode", () => {
-  it("default art-only: no text instructions, calm background safeZone", async () => {
+describe("acceptance: in-image prompt mode", () => {
+  it("default in-image: model draws text and speech bubbles inside image", async () => {
     const order = await makeOrderWithStory();
     const storyJson = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
     const script = storyJson.script;
 
     const prompt = buildFlow2CoverPrompt({ script, styleId: "manga", occasion: "birthday" });
-    expect(prompt).toContain("Do NOT draw any text");
-    expect(prompt).toContain("calm, low-detail background");
-    expect(prompt).not.toContain("render the exact text");
+    expect(prompt).toContain("rendered directly inside the image");
+    expect(prompt).not.toContain("Do NOT draw any text");
   });
 
   it("in-image mode: render text inside safeZone", async () => {
@@ -137,8 +136,8 @@ describe("acceptance: art-only prompt mode", () => {
   });
 });
 
-describe("acceptance: raw+typeset+renderKey", () => {
-  it("cover-job saves raw and typeset page, renderKey points to final", async () => {
+describe("acceptance: generated page storage", () => {
+  it("cover-job saves generated page and raw copy, renderKey points to final", async () => {
     const order = await makeOrderWithStory();
     const providers = [new FakeFlow2ImageProvider("gpt-image-2.6-sunburst")];
 
@@ -149,12 +148,12 @@ describe("acceptance: raw+typeset+renderKey", () => {
     expect(page0?.renderKey).toContain("page-0.png");
 
     // Raw should also be saved
-    const rawKey = `orders/${order.id}/full/r${result.revision}/raw-page-0.png`;
+    const rawKey = `orders/${order.id}/full/r${result.revision}/raw/page-0.png`;
     const rawBuf = await storage().get(rawKey);
     expect(rawBuf).toBeTruthy();
   });
 
-  it("full-job saves raw and typeset pages and Page.renderKey points to typeset", async () => {
+  it("full-job saves generated pages and Page.renderKey points to final PNG", async () => {
     const order = await makeOrderWithStory({ pageCount: 1 });
     const cover = await runFlow2CoverJob(order.id, { providers: [new FakeFlow2ImageProvider("gpt-image-2.6-sunburst")] });
     await db.order.update({ where: { id: order.id }, data: { status: "PAID" } });
@@ -164,7 +163,7 @@ describe("acceptance: raw+typeset+renderKey", () => {
     });
     expect(result.status).toBe("ready");
 
-    const rawKey = `orders/${order.id}/full/r${cover.revision}/raw-page-1.png`;
+    const rawKey = `orders/${order.id}/full/r${cover.revision}/raw/page-1.png`;
     const finalKey = `orders/${order.id}/full/r${cover.revision}/page-1.png`;
     const raw = await storage().get(rawKey);
     const final = await storage().get(finalKey);
@@ -173,7 +172,7 @@ describe("acceptance: raw+typeset+renderKey", () => {
     expect(raw).toBeTruthy();
     expect(final).toBeTruthy();
     expect(page.renderKey).toBe(finalKey);
-    expect(final!.equals(raw!)).toBe(false);
+    expect(final!.equals(raw!)).toBe(true);
   });
 });
 

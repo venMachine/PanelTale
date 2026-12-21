@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "./db";
-import { corsHeaders, DraftError, EDITABLE_STATUSES, json, previewInputHashOf, requireDraft, serializeDraft, validateConfig, type DraftPatch } from "./draft";
+import { assertDraftContentEditable, corsHeaders, DraftError, EDITABLE_STATUSES, json, requireDraft, serializeDraft, validateConfig, type DraftPatch } from "./draft";
 
 type DraftWithRelations = Awaited<ReturnType<typeof requireDraft>>;
 
@@ -10,6 +10,8 @@ export async function applyDraftPatch(order: DraftWithRelations, req: Request, p
     if (patch.ifMatchUpdatedAt && new Date(patch.ifMatchUpdatedAt).getTime() !== order.updatedAt.getTime()) {
       throw new DraftError(409, "order changed concurrently");
     }
+
+    assertDraftContentEditable(order);
 
     const locale = patch.locale ?? order.locale;
     const occasion = patch.occasion ?? order.occasion;
@@ -24,7 +26,6 @@ export async function applyDraftPatch(order: DraftWithRelations, req: Request, p
       ...(patch.scenes !== undefined ? { scenes: patch.scenes } : {}),
     };
 
-    const previousInputHash = previewInputHashOf(order);
     await db.$transaction(async (tx) => {
       const locked = await tx.order.updateMany({
         where: { id: order.id, updatedAt: order.updatedAt },
@@ -87,11 +88,6 @@ export async function applyDraftPatch(order: DraftWithRelations, req: Request, p
     });
 
     const fresh = await db.order.findUniqueOrThrow({ where: { id: order.id }, include: { characters: true, consents: true } });
-    const storyJson = fresh.storyJson as { flowVersion?: number; status?: string } | null;
-    if (storyJson?.flowVersion === 2 && storyJson.status === "story_ready" && previewInputHashOf(fresh) !== previousInputHash) {
-      await db.order.update({ where: { id: order.id }, data: { storyJson: { ...storyJson, status: "story_stale" } } });
-      fresh.storyJson = { ...storyJson, status: "story_stale" };
-    }
     return json({ draft: serializeDraft(fresh) }, 200, corsHeaders(req));
   } catch (err) {
     if (err instanceof DraftError) return json({ error: err.message }, err.status, corsHeaders(req));

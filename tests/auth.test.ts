@@ -147,7 +147,7 @@ describe("привязка черновика и доступ", () => {
     const again = await POST_CLAIM(req("/api/account/claim", "POST", { draftId, guestToken }, { cookie: alice.cookie, "x-pt-csrf": alice.csrfToken }));
     expect(again.status).toBe(404); // старый guestToken ротирован — это и есть отзыв guest-доступа
     const orders = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie: alice.cookie }));
-    expect((await orders.json()).orders.filter((o: { id: string }) => o.id === draftId)).toHaveLength(1);
+    expect((await orders.json()).orders.filter((o: { id: string }) => o.id === draftId)).toHaveLength(0);
 
     // черновик доступен владельцу по сессии без guestToken
     const mine = await GET_ORDER(req(`/api/account/orders/${draftId}`, "GET", undefined, { cookie: alice.cookie }), { params: Promise.resolve({ id: draftId }) });
@@ -168,9 +168,64 @@ describe("привязка черновика и доступ", () => {
     const patchMine = await PATCH(req(`/api/drafts/${draftId}`, "PATCH", { currentStep: "story" }, { cookie: alice.cookie, "x-pt-csrf": alice.csrfToken }), { params: Promise.resolve({ id: draftId }) });
     expect(patchMine.status).toBe(200);
 
+    await db.order.update({ where: { id: draftId }, data: { storyJson: { status: "story_ready" } } });
+    const readyOrders = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie: alice.cookie }));
+    expect((await readyOrders.json()).orders.filter((o: { id: string }) => o.id === draftId)).toHaveLength(1);
+
     // CSRF: без токена — 403
     const noCsrf = await POST_CLAIM(req("/api/account/claim", "POST", { draftId, guestToken }, { cookie: alice.cookie }));
     expect(noCsrf.status).toBe(403);
+  });
+
+  it("account reader exposes real pages only for READY order", async () => {
+    const alice = await loginAs(testEmail);
+    const user = await db.user.findUniqueOrThrow({ where: { email: testEmail } });
+    const order = await db.order.create({
+      data: {
+        guestToken: `reader-${Date.now()}`,
+        userId: user.id,
+        status: "READY",
+        locale: "ru",
+        dialogLocale: "ru",
+        occasion: "birthday",
+        styleId: "manga",
+        productKind: "DIGITAL",
+        pageCount: 1,
+        title: "Ready book",
+        characters: { create: [{ position: 0, name: "Masha", photoKeys: [] }] },
+      },
+    });
+    createdOrders.push(order.id);
+    await db.order.update({ where: { id: order.id }, data: { pdfKey: `orders/${order.id}/pdf/digital.pdf` } });
+    await db.page.createMany({
+      data: [
+        { orderId: order.id, number: 0, layoutId: "flow2", locked: false, renderKey: `orders/${order.id}/full/r1/page-0.png` },
+        { orderId: order.id, number: 1, layoutId: "flow2", locked: false, renderKey: `orders/${order.id}/full/r1/page-1.png` },
+      ],
+    });
+
+    const res = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie: alice.cookie }));
+    const body = await res.json();
+    const row = body.orders.find((item: { id: string }) => item.id === order.id);
+    expect(row.coverUrl).toContain(`/api/files/orders/${order.id}/full/r1/page-0.png?`);
+    expect(row.pageUrls).toHaveLength(1);
+    expect(row.pageUrls[0]).toContain(`/api/files/orders/${order.id}/full/r1/page-1.png?`);
+    expect(row.pdfUrl).toContain(`/api/files/orders/${order.id}/pdf/digital.pdf?`);
+
+    await db.order.update({ where: { id: order.id }, data: { status: "GENERATING" } });
+    const generatingRes = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie: alice.cookie }));
+    const generating = (await generatingRes.json()).orders.find((item: { id: string }) => item.id === order.id);
+    expect(generating.coverUrl).toContain("page-0.png?");
+    expect(generating.pageUrls).toEqual([]);
+
+    await db.order.update({
+      where: { id: order.id },
+      data: { title: null, storyText: "Джесика и Пожиратель Неона" },
+    });
+    const titledRes = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie: alice.cookie }));
+    const titled = (await titledRes.json()).orders.find((item: { id: string }) => item.id === order.id);
+    expect(titled.title).toBe("Джесика и Пожиратель Неона");
+    expect(titled.storyText).toBeUndefined();
   });
 
   it("выход: после logout сессия недействительна", async () => {

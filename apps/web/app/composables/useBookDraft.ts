@@ -1,3 +1,4 @@
+/// <reference path="../../.nuxt/types/imports.d.ts" />
 import { computed, effectScope, reactive, ref, watch, type EffectScope } from "vue";
 
 export type HeroPhoto = { id: string; key: string; url: string; name: string; size: number; type: string };
@@ -25,6 +26,36 @@ export const SCENE_COUNT = 8;
 
 const REF_KEY = "pt_draft_ref";
 const CACHE_KEY = "pt_book_draft_v1";
+
+export function clearStoredBookDraft(storage: Pick<Storage, "removeItem">) {
+  storage.removeItem(REF_KEY);
+  storage.removeItem(CACHE_KEY);
+}
+
+export function selectStoredBookDraft(storage: Pick<Storage, "setItem" | "removeItem">, id: string) {
+  storage.removeItem(CACHE_KEY);
+  storage.setItem(REF_KEY, JSON.stringify({ id, token: "" }));
+}
+
+export function isStoryCommitted(status: string | null | undefined) {
+  return status === "story_ready";
+}
+
+export function previewStartErrorKey(error: unknown) {
+  return error instanceof Error && error.message === "preview_quota_exceeded" ? "quotaExceeded" : "error";
+}
+
+function isCreatePath(path: string) {
+  return /^\/(?:[a-z]{2}\/)?create\//.test(path);
+}
+
+function isPreviewPath(path: string) {
+  return /^\/(?:[a-z]{2}\/)?preview\/?$/.test(path);
+}
+
+export function shouldDiscardTemporaryDraftOnLeave(from: string, to: string) {
+  return isCreatePath(from) && !isCreatePath(to) && !isPreviewPath(to);
+}
 
 type DraftRef = { id: string; token: string };
 
@@ -74,7 +105,7 @@ export function useBookDraft() {
 
   if (!state) {
     state = defaultState();
-    if (import.meta.client) {
+    if (typeof window !== "undefined") {
       try {
         const cached = localStorage.getItem(CACHE_KEY);
         if (cached) {
@@ -491,7 +522,6 @@ export function useBookDraft() {
   }
 
   async function startPreview(captchaToken?: string) {
-    await pushSync();
     const ref = await ensureRef();
     const body: Record<string, string> = {};
     if (captchaToken) body.captchaToken = captchaToken;
@@ -501,7 +531,9 @@ export function useBookDraft() {
       headers: { "content-type": "application/json", ...authHeaders(ref) },
       body: JSON.stringify(body),
     });
-    return res.ok;
+    const data = await res.json().catch(() => ({})) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? "preview_start_failed");
+    return true;
   }
 
   type PreviewStatus = {

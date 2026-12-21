@@ -19,6 +19,8 @@ let POST_VERIFY: typeof import("../src/app/api/auth/verify/route").POST;
 let GET_ME: typeof import("../src/app/api/account/me/route").GET;
 let GET_ORDERS: typeof import("../src/app/api/account/orders/route").GET;
 let POST_CLAIM: typeof import("../src/app/api/account/claim/route").POST;
+type DeleteDraft = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
+let DELETE_DRAFT: DeleteDraft | undefined;
 let db: typeof import("../src/lib/db").db;
 
 const createdUsers: string[] = [];
@@ -58,6 +60,7 @@ beforeAll(async () => {
   ({ GET: GET_ME } = await import("../src/app/api/account/me/route"));
   ({ GET: GET_ORDERS } = await import("../src/app/api/account/orders/route"));
   ({ POST: POST_CLAIM } = await import("../src/app/api/account/claim/route"));
+  ({ DELETE: DELETE_DRAFT } = await import("../src/app/api/drafts/[id]/route") as { DELETE?: DeleteDraft });
   ({ db } = await import("../src/lib/db"));
 });
 
@@ -70,7 +73,7 @@ afterAll(async () => {
 });
 
 describe("создание заказа авторизованным пользователем", () => {
-  it("заказ создаётся сразу с userId и виден в /api/account/orders", async () => {
+  it("авторизованный заказ скрыт в кабинете до story_ready", async () => {
     const { cookie, csrfToken } = await loginAs(email);
     const res = await POST_DRAFT(req("/api/drafts", "POST",
       { locale: "ru", occasion: "birthday", styleId: "manga", pageCount: 100, productKind: "DIGITAL" },
@@ -84,22 +87,97 @@ describe("создание заказа авторизованным польз�
     createdUsers.push(user.id);
     expect(order.userId).toBe(user.id);
 
-    const list = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie }));
-    expect((await list.json()).orders.map((o: { id: string }) => o.id)).toContain(created.id);
+    const temporaryList = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie }));
+    expect((await temporaryList.json()).orders.map((o: { id: string }) => o.id)).not.toContain(created.id);
+
+    await db.order.update({
+      where: { id: created.id },
+      data: { storyJson: { flowVersion: 2, status: "story_ready", attempts: 1, revision: 1 } },
+    });
+    const savedList = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie }));
+    expect((await savedList.json()).orders.map((o: { id: string }) => o.id)).toContain(created.id);
   });
 
-  it("повторный клик не создаёт дубликат — возвращается незавершённый черновик", async () => {
+  it("saved story is not reused for a new comic", async () => {
     const { cookie, csrfToken } = await loginAs(email);
     const second = await POST_DRAFT(req("/api/drafts", "POST",
       { locale: "ru", occasion: "newyear", styleId: "superhero", productKind: "PRINT" },
       { cookie, "x-pt-csrf": csrfToken }));
-    expect(second.status).toBe(200);
+    expect(second.status).toBe(201);
     const body = await second.json();
-    expect(body.reused).toBe(true);
-    expect(body.id).toBe(createdOrders[0]); // тот же черновик, не новый
+    expect(body.reused).toBeUndefined();
+    expect(body.id).not.toBe(createdOrders[0]);
+    createdOrders.push(body.id);
 
     const list = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie }));
-    expect((await list.json()).orders).toHaveLength(1);
+    const orders = (await list.json()).orders;
+    expect(orders).toHaveLength(1);
+    expect(orders[0].id).toBe(createdOrders[0]);
+  });
+
+  it("temporary draft delete removes its photos", async () => {
+    expect(DELETE_DRAFT).toBeTypeOf("function");
+    if (!DELETE_DRAFT) return;
+    const { cookie, csrfToken } = await loginAs(email);
+    const draftId = createdOrders[1]!;
+    const key = `orders/${draftId}/photos/test/0`;
+    const { storage } = await import("../src/lib/storage");
+    await storage().put(key, Buffer.from("temporary-photo"), "image/png");
+    await db.character.create({ data: { orderId: draftId, position: 0, name: "Temp", photoKeys: [key] } });
+
+    const res = await DELETE_DRAFT(
+      req(`/api/drafts/${draftId}`, "DELETE", undefined, { cookie, "x-pt-csrf": csrfToken }),
+      { params: Promise.resolve({ id: draftId }) },
+    );
+    expect(res.status).toBe(200);
+    expect(await db.order.findUnique({ where: { id: draftId } })).toBeNull();
+    expect(await storage().get(key)).toBeNull();
+  });
+
+  it("caps saved drafts at three without counting paid orders", async () => {
+    const { cookie, csrfToken } = await loginAs(email);
+    const user = await db.user.findUniqueOrThrow({ where: { email } });
+    const paid = await db.order.create({
+      data: {
+        guestToken: `paid-${Date.now()}`,
+        userId: user.id,
+        status: "PAID",
+        locale: "ru",
+        dialogLocale: "ru",
+        occasion: "birthday",
+        styleId: "manga",
+        productKind: "DIGITAL",
+        pageCount: 100,
+        currentStep: "preview",
+        storyJson: { flowVersion: 2, status: "story_ready", attempts: 1, revision: 1 },
+      },
+    });
+    createdOrders.push(paid.id);
+
+    for (let index = 0; index < 2; index += 1) {
+      const res = await POST_DRAFT(req("/api/drafts", "POST",
+        { locale: "ru", occasion: "birthday", styleId: "manga", pageCount: 100, productKind: "DIGITAL" },
+        { cookie, "x-pt-csrf": csrfToken }));
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      createdOrders.push(body.id);
+      await db.order.update({
+        where: { id: body.id },
+        data: { storyJson: { flowVersion: 2, status: "story_ready", attempts: 1, revision: 1 } },
+      });
+    }
+
+    const fourth = await POST_DRAFT(req("/api/drafts", "POST",
+      { locale: "ru", occasion: "birthday", styleId: "manga", pageCount: 100, productKind: "DIGITAL" },
+      { cookie, "x-pt-csrf": csrfToken }));
+    const fourthBody = await fourth.json();
+    if (fourthBody.id) createdOrders.push(fourthBody.id);
+    expect(fourth.status).toBe(429);
+
+    const list = await GET_ORDERS(req("/api/account/orders", "GET", undefined, { cookie }));
+    const orders = (await list.json()).orders;
+    expect(orders.filter((order: { status: string }) => order.status === "DRAFT")).toHaveLength(3);
+    expect(orders.map((order: { id: string }) => order.id)).toContain(paid.id);
   });
 
   it("создание с сессией без CSRF — 403", async () => {

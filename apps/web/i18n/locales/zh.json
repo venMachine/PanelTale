@@ -82,7 +82,7 @@
       "chapter": "画风 {number}",
       "selected": "您已选择：{name}",
       "pagesLabel": "漫画页数",
-      "pagesRange": "可选：{min}–{max}页，步长{step}",
+      "pagesRange": "可选：2页，或{min}–{max}页（步长{step}）",
       "pagesInvalidOption": "请选择允许的页数",
       "pagesInvalid": "当前页数不适用于此风格。"
     },
@@ -189,8 +189,11 @@
         "page": "正在生成第一页…",
         "ready": "封面已就绪（测试适配器，非AI）",
         "error": "预览生成失败。数据已保存，请重试。",
+        "quotaExceeded": "免费预览次数已用完。故事已保存，封面尚未收费。",
         "readyLive": "封面已就绪"
-      }
+      },
+      "zoomOpen": "全屏打开封面",
+      "zoomClose": "关闭封面"
     }
   },
   "styles": {
@@ -264,15 +267,10 @@
   },
   "prices": {
     "title": "价格",
-    "lead": "付款前即可查看封面和第一页，满意后再付款。",
     "badge": "主要礼物",
     "cta": "制作漫画",
-    "configLabel": "图书选项",
-    "styleLabel": "漫画风格",
-    "pagesLabel": "页数",
     "pagesOption": "{count}页",
     "selection": "已选择：{style}，{pages}页",
-    "variable": "价格取决于页数",
     "from": "起价",
     "print": {
       "title": "实体漫画书",
@@ -550,7 +548,10 @@
       "coverAlt": "《{title}》封面",
       "loading": "正在加载页面…",
       "imageError": "页面加载失败。请关闭阅读器后重试。",
-      "empty": "这本漫画还没有页面。"
+      "empty": "这本漫画还没有页面。",
+      "zoomIn": "放大",
+      "zoomFit": "适应屏幕",
+      "thumbnails": "页面"
     },
     "edit": {
       "edit": "编辑",

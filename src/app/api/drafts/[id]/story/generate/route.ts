@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { db } from "../../../../../../lib/db";
-import { corsHeaders, corsPreflight, DraftError, json, requireDraft } from "../../../../../../lib/draft";
+import { assertDraftContentEditable, assertSavedDraftCapacity, corsHeaders, corsPreflight, DraftError, json, requireDraft } from "../../../../../../lib/draft";
 import { enqueue, QUEUES } from "../../../../../../lib/queue";
 import { FLOW2_MAX_ATTEMPTS, type Flow2StoryJson } from "../../../../../../lib/flow2";
 
@@ -18,7 +18,7 @@ const generateSchema = z.object({
  * - Принимает { wishes: string }
  * - Проверяет requireDraft/владельца
  * - Сохраняет wishes в storyAnswers.wishes
- * - Ограничивает максимум 3 попытки (FLOW2_MAX_ATTEMPTS)
+ * - Ограничивает одну пользовательскую попытку (FLOW2_MAX_ATTEMPTS)
  * - Создаёт revision и job book.story с retryLimit=0, singletonKey=story:<orderId>:<revision>
  * - Идемпотентность: активный job не дублируется
  */
@@ -34,6 +34,7 @@ export async function POST(req: Request, ctx: Ctx) {
     }
 
     const { wishes } = parsed.data;
+    assertDraftContentEditable(order);
 
     // Сохраняем wishes в storyAnswers
     const currentStoryAnswers = (order.storyAnswers ?? {}) as Record<string, unknown>;
@@ -66,6 +67,8 @@ export async function POST(req: Request, ctx: Ctx) {
         attempts: previousAttempts,
       }, 429, corsHeaders(req));
     }
+
+    if (order.userId) await assertSavedDraftCapacity(order.userId);
 
     // Создаём новую revision
     const revision = (currentStoryJson.revision ?? 0) + 1;

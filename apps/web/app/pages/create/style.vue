@@ -26,8 +26,8 @@ const displayedName = computed(() => t(`styles.items.${displayedStyle.value}.nam
 const incomingName = computed(() => t(`styles.items.${incomingStyle.value}.name`));
 const displayedTagline = computed(() => t(`styles.items.${displayedStyle.value}.tagline`));
 const incomingTaglineText = computed(() => t(`styles.items.${incomingStyle.value}.tagline`));
-const displayedImage = computed(() => STYLES[displayedIndex.value]?.wizardImage ?? "stylecover-manga");
-const incomingImage = computed(() => STYLES[incomingIndex.value]?.wizardImage ?? displayedImage.value);
+const displayedImage = computed(() => STYLES[displayedIndex.value]?.image ?? "style-manga");
+const incomingImage = computed(() => STYLES[incomingIndex.value]?.image ?? displayedImage.value);
 const nextPath = computed(() => bookPath("/create/heroes", { s: selectedStyle.value }));
 const backPath = computed(() => bookPath("/create/occasion"));
 
@@ -54,8 +54,8 @@ onMounted(async () => {
   window.addEventListener("focus", finishStyleTransition);
   for (const style of STYLES) {
     const image = new Image();
-    image.srcset = `/img/${style.wizardImage}-640.avif`;
-    image.src = `/img/${style.wizardImage}-640.webp`;
+    image.srcset = `/img/${style.image}-640.avif`;
+    image.src = `/img/${style.image}-640.webp`;
   }
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   motion = (await import("gsap")).gsap;
@@ -165,29 +165,67 @@ function onKeydown(event: KeyboardEvent) {
         <div class="style-stage" :class="`style-stage--${displayedStyle}`">
           <div class="style-stage__art">
             <div ref="currentLayer" class="style-stage__layer">
-              <img class="style-stage__backdrop" src="/img/figma/style-background.png" alt="" />
-              <img class="style-stage__foreground" src="/img/figma/style-background.png" alt="" />
+              <AppPicture
+                class="style-stage__backdrop"
+                :name="displayedImage"
+                :widths="[320, 640]"
+                :width="640"
+                :height="954"
+                sizes="1440px"
+                alt=""
+                eager
+              />
               <div class="style-stage__book">
-                <img class="style-stage__cover" src="/img/figma/style-book.png" :alt="t('styles.imageAlt', { name: displayedName })" />
+                <AppPicture
+                  class="style-stage__cover"
+                  :name="displayedImage"
+                  :widths="[320, 640]"
+                  :width="640"
+                  :height="954"
+                  sizes="250px"
+                  :alt="t('styles.imageAlt', { name: displayedName })"
+                  eager
+                />
               </div>
             </div>
             <div v-if="incomingStyle" :key="incomingStyle" ref="incomingLayer" class="style-stage__layer style-stage__layer--incoming" aria-hidden="true">
-              <img class="style-stage__backdrop" src="/img/figma/style-background.png" alt="" />
-              <img class="style-stage__foreground" src="/img/figma/style-background.png" alt="" />
+              <AppPicture
+                class="style-stage__backdrop"
+                :name="incomingImage"
+                :widths="[320, 640]"
+                :width="640"
+                :height="954"
+                sizes="1440px"
+                alt=""
+                eager
+              />
               <div class="style-stage__book">
-                <img class="style-stage__cover" src="/img/figma/style-book.png" alt="" />
+                <AppPicture
+                  class="style-stage__cover"
+                  :name="incomingImage"
+                  :widths="[320, 640]"
+                  :width="640"
+                  :height="954"
+                  sizes="250px"
+                  alt=""
+                  eager
+                />
               </div>
             </div>
           </div>
           <div class="style-stage__shade" aria-hidden="true"></div>
-          <div class="style-stage__title-mask" aria-hidden="true">
-            <h2 ref="currentTitle">{{ displayedName }}</h2>
+          <div class="style-stage__caption" aria-hidden="true">
+            <div class="style-stage__title-mask">
+              <h2 ref="currentTitle">{{ displayedName }}</h2>
+            </div>
+            <p ref="currentTagline" class="style-stage__tagline">{{ displayedTagline }}</p>
           </div>
-          <div v-if="incomingStyle" class="style-stage__title-mask" aria-hidden="true">
-            <h2 ref="incomingTitle">{{ incomingName }}</h2>
+          <div v-if="incomingStyle" class="style-stage__caption style-stage__caption--incoming" aria-hidden="true">
+            <div class="style-stage__title-mask">
+              <h2 ref="incomingTitle">{{ incomingName }}</h2>
+            </div>
+            <p ref="incomingTagline" class="style-stage__tagline">{{ incomingTaglineText }}</p>
           </div>
-          <p ref="currentTagline" class="style-stage__tagline" aria-hidden="true">{{ displayedTagline }}</p>
-          <p v-if="incomingStyle" ref="incomingTagline" class="style-stage__tagline style-stage__tagline--incoming" aria-hidden="true">{{ incomingTaglineText }}</p>
           <h2 class="visually-hidden">{{ selectedName }}</h2>
         </div>
       </div>
@@ -261,9 +299,11 @@ function onKeydown(event: KeyboardEvent) {
   width: 100%;
   height: 100%;
 }
-.style-stage__backdrop {
-  object-fit: fill;
+.style-stage__backdrop :deep(img) {
+  object-fit: cover;
   object-position: center;
+  filter: blur(3px) brightness(0.65);
+  transform: scale(1.03);
 }
 .style-stage__book {
   position: absolute;
@@ -294,29 +334,6 @@ function onKeydown(event: KeyboardEvent) {
 .style-stage__cover :deep(img) {
   object-fit: cover;
 }
-.style-stage__foreground {
-  display: none;
-  position: absolute;
-  bottom: -14%;
-  left: -8%;
-  z-index: 3;
-  width: 46%;
-  height: 88%;
-  opacity: 0.72;
-  filter: brightness(0.42) blur(1px);
-  mask-image: linear-gradient(90deg, #000 35%, transparent 96%);
-  transform: scale(1.2);
-  transform-origin: 0 100%;
-}
-.style-stage__foreground :deep(picture),
-.style-stage__foreground :deep(img) {
-  width: 100%;
-  height: 100%;
-}
-.style-stage__foreground :deep(img) {
-  object-fit: cover;
-  object-position: 18% 66%;
-}
 .style-stage__book::after {
   content: "";
   position: absolute;
@@ -334,40 +351,36 @@ function onKeydown(event: KeyboardEvent) {
   background: linear-gradient(180deg, rgb(20 26 48 / 0.949) 0%, rgb(20 26 48 / 0.702) 55%, rgb(20 26 48 / 0.4) 100%);
   pointer-events: none;
 }
-.style-stage__title-mask {
+.style-stage__caption {
   position: absolute;
-  top: 743px;
-  bottom: auto;
+  right: 64px;
+  bottom: 24px;
   left: 64px;
   z-index: 4;
-  max-width: none;
+  pointer-events: none;
+}
+.style-stage__caption--incoming {
+  z-index: 5;
+}
+.style-stage__title-mask {
   overflow: visible;
   pointer-events: none;
 }
 .style-stage__title-mask h2 {
-  max-width: none;
   color: var(--paper);
   font-family: "PanelTale Garamond", "Noto Serif SC", serif;
   font-size: 48px;
   line-height: 1.1;
   letter-spacing: 0;
   font-weight: 400;
-  text-shadow: none;
 }
 .style-stage__tagline {
-  position: absolute;
-  top: 775px;
-  bottom: auto;
-  left: 64px;
-  z-index: 4;
-  max-width: none;
-  color: rgb(243 234 219 / 0.6);
+  max-width: 52ch;
+  margin: 8px 0 0;
+  color: rgb(243 234 219 / 0.72);
   font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   font-size: 14px;
-  line-height: 24px;
-}
-.style-stage__tagline--incoming {
-  z-index: 5;
+  line-height: 1.6;
 }
 
 /* ── Right column: options + volume + summary ── */
@@ -377,7 +390,7 @@ function onKeydown(event: KeyboardEvent) {
   flex: 1 1 0;
   min-width: 0;
   max-width: 768px;
-  height: 456px;
+  height: auto;
   margin-top: 112px;
   padding: 32px;
   background: rgb(13 18 38 / 0.9);
@@ -461,15 +474,10 @@ function onKeydown(event: KeyboardEvent) {
   background: var(--vermilion);
 }
 .style-summary {
-  position: absolute;
-  top: 480px;
-  right: 32px;
-  left: 32px;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  min-height: 3.3em;
-  margin: 0;
+  margin: 20px 0 0;
   color: var(--paper);
   font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   font-size: 14px;
@@ -519,9 +527,6 @@ function onKeydown(event: KeyboardEvent) {
     filter: blur(6px) brightness(0.45) saturate(0.88);
     transform: scale(1.1);
   }
-  .style-stage__foreground {
-    display: none;
-  }
   .style-stage__book {
     top: 20px;
     left: 50%;
@@ -537,24 +542,17 @@ function onKeydown(event: KeyboardEvent) {
   .style-stage__shade {
     background: linear-gradient(180deg, rgb(15 14 29 / 0.35) 0%, transparent 45%, rgb(15 14 29 / 0.95) 68%);
   }
-  .style-stage__title-mask {
-    top: 238px;
+  .style-stage__caption {
     right: 16px;
-    bottom: auto;
+    bottom: 20px;
     left: 16px;
-    max-width: none;
   }
   .style-stage__title-mask h2 {
-    max-width: none;
     font-size: 24px;
     line-height: 1.15;
   }
   .style-stage__tagline {
-    top: 272px;
-    right: 16px;
-    bottom: auto;
-    left: 16px;
-    max-width: none;
+    margin-top: 8px;
     color: rgb(243 234 219 / 0.85);
     font-size: 12px;
     line-height: 1.45;
@@ -604,6 +602,48 @@ function onKeydown(event: KeyboardEvent) {
   .style-option__marker {
     width: 8px;
     height: 8px;
+  }
+}
+@media (min-width: 1280px) and (max-height: 1200px) {
+  .style-layout {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  .style-stage {
+    top: -32px;
+    height: calc(100% + 64px);
+  }
+  .style-stage__book {
+    top: 240px;
+    width: 150px;
+    height: 220px;
+  }
+  .style-stage__cover,
+  .style-stage__cover :deep(picture),
+  .style-stage__cover :deep(img) {
+    width: 134px;
+    height: 204px;
+  }
+  .style-panel {
+    margin-top: 48px;
+    padding: 24px;
+  }
+  .style-option,
+  .style-option:first-child {
+    height: 48px;
+    padding-block: 12px;
+  }
+  .style-panel :deep(.page-count) {
+    gap: 8px;
+    margin-top: 20px;
+  }
+  .style-panel :deep(.page-count select) {
+    min-height: 48px;
+    padding-block: 12px;
+  }
+  .style-summary {
+    margin-top: 12px;
   }
 }
 </style>

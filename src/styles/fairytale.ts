@@ -10,8 +10,11 @@ export const fairytale: StyleConfig = {
     zh: "柔和水彩与温暖光线，像心爱的绘本",
   },
   promptPreset:
-    "children's picture book illustration, soft watercolour washes on textured paper, gentle pencil outlines, warm cosy light, friendly rounded shapes, whimsical storybook atmosphere",
-  negative: "photorealism, harsh shadows, scary, violent, 3D render, extra fingers, deformed face",
+    "Children's picture book fairy tale (сказка), FULL-COLOR children's picture book illustration. Soft watercolour washes on textured paper, gentle pencil outlines, warm cosy light, friendly rounded shapes, whimsical fairy-tale atmosphere and expressive appealing characters. Use a harmonious gentle color palette on every page. Do not render as black-and-white manga, superhero comic or Korean webtoon.",
+  coverPromptPreset:
+    "Children's picture book fairy tale (сказка), FULL-COLOR picture book cover. Soft watercolour and pencil on textured paper, warm inviting light, a clear magical focal scene, friendly whimsical shapes and a harmonious rich but gentle palette. Not monochrome, not manga, not a superhero or webtoon cover.",
+  negative:
+    "black-and-white pages, monochrome, manga screentones, superhero comic rendering, Korean webtoon rendering, photorealism, harsh shadows, scary, violent, 3D render, extra fingers, deformed face",
   sheetPreset:
     "storybook character turnaround, front, three-quarter and side views, full body and face close-up, plain warm paper background, watercolour and pencil",
   readingDirection: "ltr",

@@ -1,8 +1,6 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
-/node_modules
-/.pnp
+# Dependencies
+node_modules/
+.pnp/
 .pnp.*
 .yarn/*
 !.yarn/patches
@@ -10,40 +8,50 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
+# Build and framework output
+.next/
+.nuxt/
+.nitro/
+.output/
+out/
+dist/
+build/
+.cache/
+.turbo/
 
-# next.js
-/.next/
-/out/
+# Tests and coverage
+coverage/
+test-results/
+playwright-report/
+tests/.tmp/
 
-# production
-/build
+# Local runtime data and uploads
+.data/
+storage/
 
-# misc
-.DS_Store
-*.pem
+# Environment files (examples stay tracked)
+.env
+.env.*
+!.env.example
 
-# debug
+# Logs and temporary files
+*.log
+*.tsbuildinfo
+.tmp-*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (the example is committed)
-.env
-.env.local
-.env.*
-!.env.example
+# OS and editor files
+.DS_Store
+Thumbs.db
+.fleet/
+.idea/
 
-# local data and uploaded files
-.data/
-/storage
-/design/review/full-comic/
+# Certificates and local deployment metadata
+*.pem
+.vercel/
 
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
+# Generated Next.js types
 next-env.d.ts

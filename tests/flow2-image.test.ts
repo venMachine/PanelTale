@@ -57,7 +57,7 @@ async function makeOrderWithStory(overrides: Record<string, unknown> = {}) {
   });
   createdOrders.push(order.id);
 
-  const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+  const providers = [new FakeFlow2StoryProvider("gemini-helium")];
   const input = {
     occasion: "birthday",
     styleId: "manga",
@@ -111,8 +111,8 @@ afterAll(async () => {
 });
 
 describe("flow2 image: модели", () => {
-  it("FLOW2_IMAGE_MODELS: flux-3-1-image → gpt-image-2.6-sunburst → flux-3-image", () => {
-    expect(FLOW2_IMAGE_MODELS).toEqual(["flux-3-1-image", "gpt-image-2.6-sunburst", "flux-3-image"]);
+  it("FLOW2_IMAGE_MODELS: gpt-image-2.6-sunburst → flux-3-image → flux-3-1-image", () => {
+    expect(FLOW2_IMAGE_MODELS).toEqual(["gpt-image-2.6-sunburst", "flux-3-image", "flux-3-1-image"]);
   });
 });
 
@@ -149,20 +149,15 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
     expect(() => assertImagePromptClean(prompt)).not.toThrow();
   });
 
-  it("default art-only промпт запрещает текст, in-image разрешает", async () => {
+  it("по умолчанию промпт требует текст и облачка внутри изображения", async () => {
     const order = await makeOrderWithStory();
     const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
     const comicScript = script.script;
 
-    const artOnlyPrompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
-    expect(artOnlyPrompt).not.toContain("Absolutely no text");
-    expect(artOnlyPrompt).not.toContain("NO_TEXT_SUFFIX");
-    expect(artOnlyPrompt).toContain("Do NOT draw any text");
-    expect(artOnlyPrompt).toContain("calm, low-detail background");
-
-    const inImagePrompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday", textMode: "in-image" });
-    expect(inImagePrompt).toContain("rendered directly inside the image");
-    expect(inImagePrompt).not.toContain("Do NOT draw any text");
+    const prompt = buildFlow2CoverPrompt({ script: comicScript, styleId: "manga", occasion: "birthday" });
+    expect(prompt).toContain("rendered directly inside the image");
+    expect(prompt).not.toContain("Do NOT draw any text");
+    expect(prompt).not.toContain("calm, low-detail background");
   });
 
   it("промпт НЕ содержит photoKeys или server references", async () => {
@@ -182,9 +177,63 @@ describe("flow2 image: промпты без NO_TEXT_SUFFIX и photoKeys", () =>
     expect(() => assertImagePromptClean("sheetKey: xyz")).toThrow();
     expect(() => assertImagePromptClean("orders/123/photos/x/1")).toThrow();
   });
+
+  it("использует отдельные правила манги, сказки и вебтуна вместо общего цветного superhero-промпта", async () => {
+    const order = await makeOrderWithStory();
+    const script = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson as any;
+    const comicScript = script.script;
+    const cases = [
+      {
+        styleId: "manga",
+        styleName: "Japanese manga (манга)",
+        pageRule: "STRICTLY BLACK AND WHITE",
+        coverRule: "limited accent color",
+      },
+      {
+        styleId: "fairytale",
+        styleName: "Children's picture book fairy tale (сказка)",
+        pageRule: "FULL-COLOR children's picture book",
+        coverRule: "FULL-COLOR picture book cover",
+      },
+      {
+        styleId: "webtoon",
+        styleName: "Korean webtoon (вебтун)",
+        pageRule: "FULL-COLOR Korean webtoon",
+        coverRule: "FULL-COLOR Korean webtoon cover",
+      },
+      {
+        styleId: "superhero",
+        styleName: "American superhero comic (супергеройка)",
+        pageRule: "FULL-COLOR modern American superhero",
+        coverRule: "FULL-COLOR superhero comic book cover",
+      },
+    ];
+
+    for (const item of cases) {
+      const page = buildFlow2PagePrompt({ script: comicScript, styleId: item.styleId, pageNumber: 1 });
+      const cover = buildFlow2CoverPrompt({ script: comicScript, styleId: item.styleId, occasion: "birthday" });
+      expect(page).toContain(item.styleName);
+      expect(page).toContain(item.pageRule);
+      expect(cover).toContain(item.styleName);
+      expect(cover).toContain(item.coverRule);
+      expect(page).not.toContain("neon/rim highlights");
+      expect(cover).not.toContain("Commercial superhero comic book cover quality");
+      expect(cover).not.toContain("high-contrast color grading");
+    }
+  });
 });
 
 describe("flow2 cover-job: fallback по моделям", () => {
+  it("по умолчанию требует от модели название и текст внутри обложки", async () => {
+    const order = await makeOrderWithStory();
+    const provider = new FakeFlow2ImageProvider("flux-3-1-image");
+    await runFlow2CoverJob(order.id, { providers: [provider] });
+    const prompt = provider.inputs[0]!.prompt;
+    expect(prompt).toContain("Title:");
+    expect(prompt).toContain("All text shown in the panels");
+    expect(prompt).not.toContain("Do NOT draw any text");
+  });
+
   it("при unavailable первой модели переходит ко второй", async () => {
     const order = await makeOrderWithStory();
     const providers = [
@@ -319,6 +368,10 @@ describe("flow2 full-job: reuse cover, одна модель, без fallback", 
 
     expect(result.status).toBe("ready");
     expect(provider.calls).toBe(order.pageCount!);
+    for (const input of provider.inputs) {
+      expect(input.prompt).toContain("rendered directly inside the image");
+      expect(input.prompt).not.toContain("Do NOT draw any text");
+    }
 
     const panelGens = await db.generation.findMany({
       where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
@@ -379,6 +432,26 @@ describe("flow2 full-job: interrupted сохраняет готовые стра
     const page1 = await db.page.findUnique({ where: { orderId_number: { orderId: order.id, number: 1 } } });
     expect(page1?.renderKey).toBeTruthy();
   });
+
+  it("сохраняет код и стадию сетевого сбоя в errorReason", async () => {
+    const { order, coverResult } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    provider.generate = async () => {
+      throw Object.assign(new Error("AITunnel network request failed"), {
+        code: "ECONNRESET",
+        diagnostics: { stage: "reading_body", causeCode: "ECONNRESET" },
+      });
+    };
+
+    const result = await runFlow2FullJob(order.id, coverResult.revision, { provider });
+    const revision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision: coverResult.revision } },
+    });
+
+    expect(result.status).toBe("interrupted");
+    expect(revision.errorReason).toContain("ECONNRESET");
+    expect(revision.errorReason).toContain("reading_body");
+  });
 });
 
 describe("flow2 full-job: assertComicRevisionComplete → READY", () => {
@@ -397,10 +470,15 @@ describe("flow2 full-job: assertComicRevisionComplete → READY", () => {
 
     const updatedOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(updatedOrder.status).toBe("READY");
+    expect(updatedOrder.pdfKey).toBe(`orders/${order.id}/pdf/digital.pdf`);
+    const pdf = await storage().get(updatedOrder.pdfKey!);
+    expect(pdf).not.toBeNull();
+    expect(pdf!.subarray(0, 8).toString("ascii")).toBe("%PDF-1.4");
+    expect(pdf!.toString("latin1")).toContain(`/Count ${order.pageCount! + 1}`);
   });
 });
 
-describe("flow2 full-job: без текстовой вёрстки, ревью и PDF", () => {
+describe("flow2 full-job: без текстовой вёрстки и ревью", () => {
   it("full-job.ts не импортирует typesetComicRevision, runComicReview", async () => {
     const fs = await import("node:fs/promises");
     const source = await fs.readFile("c:/work/proekt4/comicforge/src/lib/flow2/full-job.ts", "utf-8");

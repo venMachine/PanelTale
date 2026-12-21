@@ -52,7 +52,7 @@ async function makeOrder() {
     locale: "ru",
     heroes: [{ name: "Джесика", role: "", description: "Розовые волосы" }],
     wishes: "История",
-  }, { providers: [new FakeFlow2StoryProvider("gpt-6.2-sol")] });
+  }, { providers: [new FakeFlow2StoryProvider("gemini-helium")] });
   return order;
 }
 

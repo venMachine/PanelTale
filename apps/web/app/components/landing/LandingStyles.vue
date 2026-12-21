@@ -308,7 +308,7 @@ onBeforeUnmount(() => cleanup?.());
   background: linear-gradient(270deg, var(--scene-bg) 0%, color-mix(in srgb, var(--scene-bg) 55%, transparent) 12%, transparent 38%);
 }
 .is-cinematic .book--superhero .book__cover :deep(img) {
-  object-position: 62% 50%;
+  object-position: 50% 50%;
 }
 .is-cinematic .book--superhero .book__content {
   right: max(var(--pad-x), calc((100vw - var(--container)) / 2 + var(--pad-x)));
@@ -317,6 +317,12 @@ onBeforeUnmount(() => cleanup?.());
 }
 .is-cinematic .book--superhero .book__tagline {
   margin-left: auto;
+}
+.is-cinematic .book--manga .book__cover :deep(img) {
+  object-position: 50% 50%;
+}
+.is-cinematic .book--fairytale .book__cover :deep(img) {
+  object-position: 50% 78%;
 }
 .is-cinematic .book--fairytale .book__cover {
   inset: 0;

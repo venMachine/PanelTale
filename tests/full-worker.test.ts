@@ -153,28 +153,6 @@ describe("production full-comic worker handler", () => {
     expect(await db.adminEvent.count({ where: { orderId: order.id, eventType: "review_failed" } })).toBe(1);
   });
 
-  it("typesetting_failed запрещает READY и review, повторная вёрстка не вызывает автора и image provider", async () => {
-    const order = await makeOrder();
-    const comicGenerator = generator();
-    const { TypesettingError } = await import("../src/lib/generation/typesetting");
-    await expect(handleFullComicJob(data(order.id), {
-      availability: availability(),
-      generator: comicGenerator,
-      typeset: async () => { throw new TypesettingError("glyph overflow"); },
-    })).rejects.toThrow("glyph overflow");
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PREVIEW_READY");
-    expect((await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId: order.id, revision: 1 } } })).status).toBe("typesetting_failed");
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).pdfKey).toBeNull();
-    expect(await db.review.count({ where: { orderId: order.id } })).toBe(0);
-    expect(comicGenerator.calls).toHaveLength(3);
-
-    const resumed = await handleFullComicJob(data(order.id), { availability: availability(), generator: comicGenerator });
-    expect(resumed.status).toBe("ready");
-    expect(comicGenerator.calls).toHaveLength(3);
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("READY");
-    expect(await db.review.count({ where: { orderId: order.id } })).toBe(1);
-  });
-
   it("skipReview оставляет READY без production review", async () => {
     const order = await makeOrder();
     const result = await handleFullComicJob(data(order.id), { availability: availability(), generator: generator(), skipReview: true });

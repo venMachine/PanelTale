@@ -16,6 +16,9 @@ export type AccountOrderRow = {
   currentStep: string | null;
   updatedAt: string;
   generation?: AccountGenerationState | null;
+  coverUrl?: string | null;
+  pageUrls?: string[];
+  pdfUrl?: string | null;
 };
 
 export type AccountPreview = {

@@ -2,7 +2,6 @@ import { db } from "../db";
 import { enqueue, QUEUES } from "../queue";
 import { runFullComicJob, type FullComicGenerator } from "./full-comic";
 import { runComicReview, type ComicReviewProvider } from "./review";
-import { typesetComicRevision } from "./typesetting";
 import type { AvailabilityChecker } from "./availability";
 import type { ComicScriptWriter } from "./script-writer";
 
@@ -18,7 +17,6 @@ export type FullComicWorkerDependencies = {
   scriptWriter?: ComicScriptWriter;
   availability?: AvailabilityChecker;
   reviewProvider?: ComicReviewProvider;
-  typeset?: typeof typesetComicRevision;
   skipReview?: boolean;
 };
 
@@ -39,22 +37,12 @@ async function reviewOnce(orderId: string, revision: number, dependencies: FullC
   return { status: "reviewed" as const, reviewStatus: result.status };
 }
 
-async function completeTypesetting(orderId: string, revision: number, dependencies: FullComicWorkerDependencies) {
-  try {
-    await (dependencies.typeset?.(orderId, revision) ?? typesetComicRevision(orderId, revision));
-    await db.$transaction([
-      db.comicRevision.update({ where: { orderId_revision: { orderId, revision } }, data: { status: "ready", errorReason: null } }),
-      db.order.update({ where: { id: orderId }, data: { status: "READY" } }),
-    ]);
-    return reviewOnce(orderId, revision, dependencies);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message.slice(0, 500) : "typesetting_failed";
-    await db.comicRevision.update({
-      where: { orderId_revision: { orderId, revision } },
-      data: { status: "typesetting_failed", errorReason: reason },
-    }).catch(() => {});
-    throw error;
-  }
+async function completeBook(orderId: string, revision: number, dependencies: FullComicWorkerDependencies) {
+  await db.$transaction([
+    db.comicRevision.update({ where: { orderId_revision: { orderId, revision } }, data: { status: "ready", errorReason: null } }),
+    db.order.update({ where: { id: orderId }, data: { status: "READY" } }),
+  ]);
+  return reviewOnce(orderId, revision, dependencies);
 }
 
 export async function handleFullComicJob(data: FullComicJobData, dependencies: FullComicWorkerDependencies) {
@@ -78,7 +66,7 @@ export async function handleFullComicJob(data: FullComicJobData, dependencies: F
       return { status: "already_complete" as const, revision: revisionNumber, review };
     }
     if (existing && ["ready", "typesetting_failed"].includes(existing.status) && order.status !== "READY") {
-      const review = await completeTypesetting(data.orderId, revisionNumber, dependencies);
+      const review = await completeBook(data.orderId, revisionNumber, dependencies);
       return { status: "ready" as const, revision: revisionNumber, modelId: existing.modelId, review };
     }
     if (existing?.status === "running") return { status: "already_running" as const, revision: revisionNumber };
@@ -109,7 +97,7 @@ export async function handleFullComicJob(data: FullComicJobData, dependencies: F
       return result;
     }
     if (result.status === "ready") {
-      const review = await completeTypesetting(data.orderId, result.revision, dependencies);
+      const review = await completeBook(data.orderId, result.revision, dependencies);
       return { ...result, review };
     }
     return result;

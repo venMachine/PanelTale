@@ -65,7 +65,7 @@ async function readDraft() {
 await page.goto(`${BASE}/create/style?o=birthday&s=superhero&p=20&f=print`, { waitUntil: "networkidle" });
 await page.waitForSelector("#page-count-select");
 check("управление объёмом отображается", await page.locator("#page-count-select").isVisible());
-check("диапазон superhero соответствует источнику", (await page.locator("#page-count-select option").allTextContents()).join(",") === "20 страниц,30 страниц,40 страниц");
+check("диапазон superhero соответствует источнику", (await page.locator("#page-count-select option").allTextContents()).join(",") === "2 страницы,20 страниц,30 страниц,40 страниц");
 await selectPages(30);
 let draft = await readDraft();
 check("объём 30 сохранён на сервере", draft?.pageCount === 30 && draft?.styleId === "superhero");

@@ -57,7 +57,7 @@ async function makeOrderWithStory(overrides: Record<string, unknown> = {}) {
   });
   createdOrders.push(order.id);
 
-  const providers = [new FakeFlow2StoryProvider("gpt-6.2-sol")];
+  const providers = [new FakeFlow2StoryProvider("gemini-helium")];
   const input = {
     occasion: "birthday",
     styleId: "manga",
@@ -127,7 +127,7 @@ describe("integration: VLM retry via runFlow2FullJob", () => {
     expect(provider.calls).toBe(order.pageCount!);
   }, 30000);
 
-  it("VLM A fail then pass = 2 generates per page with retryInstruction", async () => {
+  it("VLM fail then pass = 2 generates per page with retryInstruction", async () => {
     const order = await makeOrderWithStory({ pageCount: 1 });
     const coverResult = await makePaidWithCover(order);
 
@@ -188,24 +188,19 @@ describe("integration: VLM retry via runFlow2FullJob", () => {
 
     expect(result.status).toBe("ready");
     expect(provider.calls).toBe(2);
-    expect(mockReviewer.review.mock.calls.map((call) => call[1])).toEqual(["A", "B", "A", "B"]);
-    expect(provider.inputs[1]?.prompt).toContain("B: text is clipped");
+    expect(mockReviewer.review.mock.calls.map((call) => call[1])).toEqual(["B", "B"]);
+    expect(provider.inputs[1]?.prompt).toContain("text is clipped");
     const generation = await db.generation.findFirstOrThrow({ where: { orderId: order.id, kind: "PANEL" } });
     const meta = generation.requestMeta as any;
-    expect(meta.vlm).toHaveLength(4);
-    expect(meta.vlm.map((entry: any) => entry.stage)).toEqual(["A", "B", "A", "B"]);
+    expect(meta.vlm).toHaveLength(2);
+    expect(meta.vlm.map((entry: any) => entry.stage)).toEqual(["B", "B"]);
   }, 30000);
 
-  it("unresolved typesetting triggers one regeneration and records a warning", async () => {
+  it("unresolved VLM issues after retries record a warning without changing PNG", async () => {
     const order = await makeOrderWithStory({ pageCount: 1 });
     const coverResult = await makePaidWithCover(order);
-    const revision = await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId: order.id, revision: coverResult.revision } } });
-    const profile = structuredClone(revision.profileJson) as any;
-    const region = profile.script.pages[0].panels[0].region;
-    profile.script.pages[0].panels[0].safeZone = { x: region.x, y: region.y, width: 0.01, height: 0.01 };
-    await db.comicRevision.update({ where: { id: revision.id }, data: { profileJson: profile } });
     const mockReviewer = {
-      review: vi.fn().mockResolvedValue({ result: { pass: true, issues: [], reason: "clear" }, requestId: "vlm-a", costRub: null }),
+      review: vi.fn().mockResolvedValue({ result: { pass: false, issues: ["text is clipped"], reason: "clipped" }, requestId: "vlm-b", costRub: 0.3 }),
     };
     const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
 
@@ -215,7 +210,7 @@ describe("integration: VLM retry via runFlow2FullJob", () => {
     expect(provider.calls).toBe(2);
     const generation = await db.generation.findFirstOrThrow({ where: { orderId: order.id, kind: "PANEL" } });
     expect(JSON.stringify(generation.requestMeta)).toContain("Quality checks did not pass");
-    const raw = await storage().get(`orders/${order.id}/full/r${coverResult.revision}/raw-page-1.png`);
+    const raw = await storage().get(`orders/${order.id}/full/r${coverResult.revision}/raw/page-1.png`);
     const final = await storage().get(`orders/${order.id}/full/r${coverResult.revision}/page-1.png`);
     expect(final!.equals(raw!)).toBe(true);
   }, 30000);

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { db } from "../../../../../lib/db";
-import { corsHeaders, corsPreflight, DraftError, EDITABLE_STATUSES, json, requireDraft } from "../../../../../lib/draft";
+import { assertDraftContentEditable, corsHeaders, corsPreflight, DraftError, EDITABLE_STATUSES, json, requireDraft } from "../../../../../lib/draft";
 import { fileUrl } from "../../../../../lib/filetoken";
 import { IMAGE_CONTENT_TYPES, MAX_PHOTO_SIZE, MAX_PHOTOS_PER_HERO, sniffImage } from "../../../../../lib/image";
 import { keys, storage } from "../../../../../lib/storage";
@@ -55,6 +55,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     const order = await requireDraft(id, req);
     if (!EDITABLE_STATUSES.has(order.status)) throw new DraftError(409, "order is no longer editable");
+    assertDraftContentEditable(order);
     const { position, length } = uploadParams(req);
     if (!Number.isInteger(position) || position < 0 || position > 3) throw new DraftError(400, "bad position");
 
@@ -78,6 +79,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     const order = await requireDraft(id, req);
     if (!EDITABLE_STATUSES.has(order.status)) throw new DraftError(409, "order is no longer editable");
+    assertDraftContentEditable(order);
     const { position, slot, length } = uploadParams(req);
     if (!Number.isInteger(position) || position < 0 || position > 3) throw new DraftError(400, "bad position");
     if (slot === null || !Number.isInteger(slot) || slot < 0 || slot >= MAX_PHOTOS) throw new DraftError(400, "bad slot");
@@ -105,6 +107,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
     const { id } = await ctx.params;
     const order = await requireDraft(id, req);
     if (!EDITABLE_STATUSES.has(order.status)) throw new DraftError(409, "order is no longer editable");
+    assertDraftContentEditable(order);
     const body = (await req.json()) as { position?: number; slot?: number };
     if (!Number.isInteger(body.position) || !Number.isInteger(body.slot)) throw new DraftError(400, "bad position or slot");
 

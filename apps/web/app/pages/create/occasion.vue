@@ -250,17 +250,20 @@ function onKeydown(event: KeyboardEvent) {
               </div>
             </div>
           </div>
-          <div class="occasion-stage__shade" aria-hidden="true"></div>
           <p ref="currentChapter" class="occasion-stage__chapter">{{ t("create.occasion.chapter", { number: String(displayedIndex + 1).padStart(2, "0") }) }}</p>
           <p v-if="incomingOccasion" ref="incomingChapter" class="occasion-stage__chapter occasion-stage__chapter--incoming" aria-hidden="true">{{ t("create.occasion.chapter", { number: String(incomingIndex + 1).padStart(2, "0") }) }}</p>
-          <div class="occasion-stage__title-mask" aria-hidden="true">
-            <h2 ref="currentTitle">{{ displayedName }}</h2>
+          <div class="occasion-stage__caption" aria-hidden="true">
+            <div class="occasion-stage__title-mask">
+              <h2 ref="currentTitle">{{ displayedName }}</h2>
+            </div>
+            <p ref="currentHint" class="occasion-stage__tagline">{{ displayedHint }}</p>
           </div>
-          <div v-if="incomingOccasion" class="occasion-stage__title-mask" aria-hidden="true">
-            <h2 ref="incomingTitle">{{ incomingName }}</h2>
+          <div v-if="incomingOccasion" class="occasion-stage__caption occasion-stage__caption--incoming" aria-hidden="true">
+            <div class="occasion-stage__title-mask">
+              <h2 ref="incomingTitle">{{ incomingName }}</h2>
+            </div>
+            <p ref="incomingHint" class="occasion-stage__tagline">{{ incomingHintText }}</p>
           </div>
-          <p ref="currentHint" class="occasion-stage__tagline" aria-hidden="true">{{ displayedHint }}</p>
-          <p v-if="incomingOccasion" ref="incomingHint" class="occasion-stage__tagline occasion-stage__tagline--incoming" aria-hidden="true">{{ incomingHintText }}</p>
           <h2 class="visually-hidden">{{ selectedName }}</h2>
         </div>
       </div>
@@ -309,7 +312,7 @@ function onKeydown(event: KeyboardEvent) {
   flex: 1 1 0;
   min-width: 0;
   max-width: 760px;
-  padding-top: 136px;
+  padding-top: 180px;
 }
 .occasion-stage {
   position: relative;
@@ -319,7 +322,10 @@ function onKeydown(event: KeyboardEvent) {
   background: var(--ink);
   color: var(--paper);
 }
-.occasion-stage__art,
+.occasion-stage__art {
+  position: absolute;
+  inset: 0 46% 0 0;
+}
 .occasion-stage__layer {
   position: absolute;
   inset: 0;
@@ -337,7 +343,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 .occasion-stage__backdrop :deep(img) {
   object-fit: cover;
-  object-position: 50% 42%;
+  object-position: 50% 50%;
 }
 .occasion-stage__book {
   display: none;
@@ -394,13 +400,6 @@ function onKeydown(event: KeyboardEvent) {
 .occasion-stage__layer--incoming {
   z-index: 1;
 }
-.occasion-stage__shade {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  background: linear-gradient(180deg, rgb(20 26 48 / 0) 45%, rgb(20 26 48 / 0.902) 100%);
-  pointer-events: none;
-}
 .occasion-stage__chapter {
   display: none;
   position: absolute;
@@ -417,40 +416,42 @@ function onKeydown(event: KeyboardEvent) {
 .occasion-stage__chapter--incoming {
   z-index: 5;
 }
-.occasion-stage__title-mask {
+.occasion-stage__caption {
   position: absolute;
-  top: 330px;
-  bottom: auto;
-  left: 32px;
+  top: 0;
+  right: 0;
+  bottom: 0;
   z-index: 4;
-  max-width: 72%;
+  display: flex;
+  width: 46%;
+  padding: 32px;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--ink);
+}
+.occasion-stage__caption--incoming {
+  z-index: 5;
+}
+.occasion-stage__title-mask {
+  max-width: none;
   overflow: visible;
   pointer-events: none;
 }
 .occasion-stage__title-mask h2 {
-  max-width: 14ch;
   color: var(--paper);
   font-family: "PanelTale Garamond", "Noto Serif SC", serif;
   font-size: 48px;
-  line-height: 24px;
+  line-height: 1.08;
   letter-spacing: 0;
   font-weight: 400;
-  text-shadow: none;
 }
 .occasion-stage__tagline {
-  position: absolute;
-  top: 362px;
-  bottom: auto;
-  left: 32px;
-  z-index: 4;
   max-width: none;
-  color: rgb(243 234 219 / 0.6);
+  margin: 16px 0 0;
+  color: rgb(243 234 219 / 0.72);
   font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   font-size: 14px;
-  line-height: 24px;
-}
-.occasion-stage__tagline--incoming {
-  z-index: 5;
+  line-height: 1.6;
 }
 
 /* ── Right column: options ── */
@@ -553,13 +554,23 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 /* ── Responsive: tablet ── */
-@media (max-width: 1100px) {
+@media (max-width: 1279px) {
   .occasion-layout {
-    gap: 32px;
+    height: auto;
+    flex-direction: column;
+    gap: 0;
+  }
+  .occasion-photo {
+    flex: none;
+    width: 100%;
+    max-width: 760px;
+    padding-top: 200px;
   }
   .occasion-selector {
-    flex: 0 0 340px;
-    width: 340px;
+    flex: none;
+    width: 100%;
+    max-width: 760px;
+    padding-top: 32px;
   }
   .occasion-stage__title-mask h2 {
     font-size: clamp(2.4rem, 4.5vw, 3.5rem);
@@ -581,35 +592,37 @@ function onKeydown(event: KeyboardEvent) {
   }
   .occasion-stage {
     aspect-ratio: auto;
-    height: 260px;
+    height: auto;
+  }
+  .occasion-stage__art {
+    position: relative;
+    inset: auto;
+    aspect-ratio: 640 / 961;
   }
   .occasion-stage__backdrop :deep(img) {
     filter: none;
     transform: none;
   }
-  .occasion-stage__shade {
-    background: linear-gradient(180deg, rgb(20 26 48 / 0) 45%, rgb(20 26 48 / 0.902) 100%);
+  .occasion-stage__caption {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    min-height: 144px;
+    padding: 24px 20px;
+    justify-content: flex-start;
   }
-  .occasion-stage__title-mask {
-    top: 168px;
-    right: auto;
-    bottom: auto;
-    left: 20px;
-    max-width: none;
+  .occasion-stage__caption--incoming {
+    position: absolute;
+    inset: 0;
   }
   .occasion-stage__title-mask h2 {
-    max-width: none;
     font-size: 30px;
-    line-height: 24px;
+    line-height: 1.15;
   }
   .occasion-stage__tagline {
-    top: 198px;
-    right: auto;
-    bottom: auto;
-    left: 20px;
-    max-width: none;
+    margin-top: 12px;
     font-size: 12px;
-    line-height: 24px;
+    line-height: 1.6;
   }
   .occasion-selector {
     flex: none;
@@ -670,6 +683,48 @@ function onKeydown(event: KeyboardEvent) {
 @media (max-width: 380px) {
   .occasion-option__name {
     font-size: 1.125rem;
+  }
+}
+@media (min-width: 1280px) and (max-height: 1200px) {
+  .occasion-layout {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    align-items: stretch;
+  }
+  .occasion-photo {
+    display: flex;
+    flex-direction: column;
+  }
+  .occasion-stage {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    aspect-ratio: auto;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .occasion-stage__art {
+    position: relative;
+    inset: auto;
+    height: 100%;
+    aspect-ratio: 640 / 961;
+  }
+  .occasion-stage__caption {
+    position: relative;
+    inset: auto;
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    height: 100%;
+    padding: 24px;
+  }
+  .occasion-option {
+    height: 44px;
+    padding-block: 10px;
+  }
+  .occasion-selector__note {
+    margin-top: 16px;
   }
 }
 </style>

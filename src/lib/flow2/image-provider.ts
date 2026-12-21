@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { AITunnelError, generateImageOnce } from "../aitunnel";
+import { AITunnelError, generateImage } from "../aitunnel";
 import { sniffImage } from "../image";
 import { storage } from "../storage";
 
 /**
  * Image-провайдер для flow2: генерация обложки и страниц комикса.
  *
- * Production: generateImageOnce с explicitStart + AITUNNEL_LIVE=1.
+ * Production: generateImage с explicitStart + AITUNNEL_LIVE=1.
+ * Оплаченная полная генерация получает три сетевые попытки, обложка — одну.
  * Fake: детерминированные PNG-заглушки для тестов, без реальных API-вызовов.
  */
 
@@ -38,8 +39,9 @@ export interface Flow2ImageProvider {
 export class AitunnelFlow2ImageProvider implements Flow2ImageProvider {
   readonly modelId: string;
   private readonly defaultQuality: Flow2ImageQuality | undefined;
+  private readonly maxAttempts: number;
 
-  constructor(modelId: string, options: { explicitStart?: boolean; quality?: Flow2ImageQuality } = {}) {
+  constructor(modelId: string, options: { explicitStart?: boolean; quality?: Flow2ImageQuality; maxAttempts?: number } = {}) {
     if (!options.explicitStart) {
       throw new AITunnelError("Explicit server start required", 0, "explicit_start_required", undefined, false);
     }
@@ -49,17 +51,20 @@ export class AitunnelFlow2ImageProvider implements Flow2ImageProvider {
     this.modelId = modelId;
     // Массовые страницы flux-3-* генерируем в экономичном low, для обложки можно задать high.
     this.defaultQuality = options.quality ?? (modelId.startsWith("flux-") ? "low" : undefined);
+    this.maxAttempts = options.maxAttempts ?? 1;
   }
 
   async generate(input: Flow2ImageGenerateInput): Promise<Flow2ImageArtifact> {
     const quality = input.quality ?? this.defaultQuality;
-    const result = await generateImageOnce({
+    const result = await generateImage({
       prompt: input.prompt,
       model: input.modelId,
       resolution: input.resolution,
       aspectRatio: input.aspectRatio,
       references: input.references?.length ? input.references : undefined,
       extra: quality ? { quality } : undefined,
+      timeoutMs: 8 * 60_000,
+      maxAttempts: this.maxAttempts,
     });
     if (!sniffImage(result.data)) {
       throw new AITunnelError("Response is not a valid image", 200, "invalid_image", result.requestId, false);
@@ -70,6 +75,11 @@ export class AitunnelFlow2ImageProvider implements Flow2ImageProvider {
       requestId: result.requestId ?? null,
     };
   }
+}
+
+/** Оплаченные страницы: до трёх попыток при сетевых ошибках AITunnel. */
+export function createFullJobImageProvider(modelId: string): Flow2ImageProvider {
+  return new AitunnelFlow2ImageProvider(modelId, { explicitStart: true, maxAttempts: 3 });
 }
 
 const FAKE_FIXTURES_DIR = path.join(process.cwd(), "src/assets/fake-comic");
@@ -121,7 +131,7 @@ export class FakeFlow2ImageProvider implements Flow2ImageProvider {
   }
 }
 
-export const FLOW2_IMAGE_MODELS = ["flux-3-1-image", "gpt-image-2.6-sunburst", "flux-3-image"] as const;
+export const FLOW2_IMAGE_MODELS = ["gpt-image-2.6-sunburst", "flux-3-image", "flux-3-1-image"] as const;
 export type Flow2ImageModelId = (typeof FLOW2_IMAGE_MODELS)[number];
 
 export async function checkFlow2ImageAvailability(modelId: Flow2ImageModelId) {

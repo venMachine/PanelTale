@@ -54,7 +54,15 @@ async function handleStory(data: StoryJobData, deps: Flow2WorkerDeps) {
 }
 
 async function handleCover(data: CoverJobData, deps: Flow2WorkerDeps) {
-  await deps.runCover(data.orderId);
+  try {
+    await deps.runCover(data.orderId);
+  } catch (error) {
+    await deps.db.order.updateMany({
+      where: { id: data.orderId, previewStep: "cover" },
+      data: { previewStep: "error", status: "DRAFT" },
+    }).catch(() => {});
+    throw error;
+  }
 }
 
 async function handleFull(data: FullJobData, deps: Flow2WorkerDeps) {

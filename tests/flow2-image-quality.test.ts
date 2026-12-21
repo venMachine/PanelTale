@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { generateImageOnceMock } = vi.hoisted(() => ({
-  generateImageOnceMock: vi.fn(),
+const { generateImageMock } = vi.hoisted(() => ({
+  generateImageMock: vi.fn(),
 }));
 
 vi.mock("../src/lib/aitunnel", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/lib/aitunnel")>();
-  return { ...actual, generateImageOnce: generateImageOnceMock };
+  return { ...actual, generateImage: generateImageMock };
 });
 
 import { AitunnelFlow2ImageProvider } from "../src/lib/flow2/image-provider";
@@ -27,8 +27,8 @@ const input = {
 describe("AitunnelFlow2ImageProvider quality", () => {
   beforeEach(() => {
     process.env.AITUNNEL_LIVE = "1";
-    generateImageOnceMock.mockReset();
-    generateImageOnceMock.mockResolvedValue({
+    generateImageMock.mockReset();
+    generateImageMock.mockResolvedValue({
       data: PNG_1PX,
       costRub: 5.4,
       requestId: "req-test",
@@ -38,7 +38,7 @@ describe("AitunnelFlow2ImageProvider quality", () => {
   it("defaults flux models to low quality", async () => {
     const provider = new AitunnelFlow2ImageProvider("flux-3-1-image", { explicitStart: true });
     await provider.generate(input);
-    expect(generateImageOnceMock).toHaveBeenCalledWith(
+    expect(generateImageMock).toHaveBeenCalledWith(
       expect.objectContaining({ extra: { quality: "low" } }),
     );
   });
@@ -46,7 +46,7 @@ describe("AitunnelFlow2ImageProvider quality", () => {
   it("defaults flux-3-image to low quality too", async () => {
     const provider = new AitunnelFlow2ImageProvider("flux-3-image", { explicitStart: true });
     await provider.generate({ ...input, modelId: "flux-3-image" });
-    expect(generateImageOnceMock).toHaveBeenCalledWith(
+    expect(generateImageMock).toHaveBeenCalledWith(
       expect.objectContaining({ extra: { quality: "low" } }),
     );
   });
@@ -54,12 +54,12 @@ describe("AitunnelFlow2ImageProvider quality", () => {
   it("allows high quality override for covers or close-ups", async () => {
     const provider = new AitunnelFlow2ImageProvider("flux-3-1-image", { explicitStart: true, quality: "high" });
     await provider.generate(input);
-    expect(generateImageOnceMock).toHaveBeenCalledWith(
+    expect(generateImageMock).toHaveBeenCalledWith(
       expect.objectContaining({ extra: { quality: "high" } }),
     );
 
     await provider.generate({ ...input, quality: "low" });
-    expect(generateImageOnceMock).toHaveBeenLastCalledWith(
+    expect(generateImageMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ extra: { quality: "low" } }),
     );
   });
@@ -67,7 +67,7 @@ describe("AitunnelFlow2ImageProvider quality", () => {
   it("does not send quality for non-flux models unless requested", async () => {
     const provider = new AitunnelFlow2ImageProvider("gpt-image-2.6-sunburst", { explicitStart: true });
     await provider.generate({ ...input, modelId: "gpt-image-2.6-sunburst" });
-    expect(generateImageOnceMock).toHaveBeenCalledWith(
+    expect(generateImageMock).toHaveBeenCalledWith(
       expect.objectContaining({ extra: undefined }),
     );
   });

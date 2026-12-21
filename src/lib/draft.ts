@@ -62,6 +62,27 @@ export class DraftError extends Error {
   }
 }
 
+export const MAX_SAVED_DRAFTS = 3;
+
+export async function assertSavedDraftCapacity(userId: string) {
+  const count = await db.order.count({
+    where: {
+      userId,
+      status: "DRAFT",
+      storyJson: { path: ["status"], equals: "story_ready" },
+    },
+  });
+  if (count >= MAX_SAVED_DRAFTS) throw new DraftError(429, "saved draft limit reached");
+}
+
+/** Готовый flow2-сюжет замораживает содержимое заказа до превью и оплаты. */
+export function assertDraftContentEditable(order: { storyJson?: unknown }) {
+  const story = order.storyJson as { flowVersion?: number; status?: string } | null | undefined;
+  if (story?.flowVersion === 2 && story.status === "story_ready") {
+    throw new DraftError(409, "order is locked after story generation");
+  }
+}
+
 export function validateConfig(input: { locale: string; occasion: string; styleId: string; pageCount?: number; productKind?: "DIGITAL" | "PRINT" }) {
   if (!OCCASION_IDS.has(input.occasion)) throw new DraftError(400, "unknown occasion");
   if (!isStyleId(input.styleId)) throw new DraftError(400, "unknown style");

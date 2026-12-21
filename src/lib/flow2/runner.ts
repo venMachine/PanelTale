@@ -5,7 +5,7 @@ import { normalizeComicScript, hashComicScript } from "../generation/script-norm
 import { parseComicScript, type ComicScript } from "../generation/script";
 import { availabilityFromError } from "../generation/availability";
 import {
-  FLOW2_MAX_ATTEMPTS,
+  FLOW2_STORY_MODELS,
   type Flow2ModelId,
   type Flow2StoryInput,
   type Flow2StoryJson,
@@ -16,8 +16,9 @@ import {
 /**
  * runFlow2StoryJob — основная функция выполнения задания book.story.
  *
- * Последовательность моделей: gpt-6.2-sol → claude-sonnet-4.6 → gpt-6.1-sol.
+ * Последовательность моделей: gemini-helium → qwen4-max → deepseek-v4.1-flash-1214.
  * При unavailable или ошибке одной модели — одна попытка следующей, без retry внутри.
+ * После успеха оставшиеся модели не вызываются; весь сюжет создаётся одной моделью.
  * Если все модели дали ошибку — статус story_error, wishes сохранены.
  */
 
@@ -56,12 +57,8 @@ export async function runFlow2StoryJob(
   await progress("checking_model");
 
   let lastError: Error | null = null;
-  let attempts = 0;
 
-  for (const provider of providers) {
-    if (attempts >= FLOW2_MAX_ATTEMPTS) break;
-    attempts++;
-
+  for (const provider of providers.slice(0, FLOW2_STORY_MODELS.length)) {
     try {
       await progress("checking_model");
 

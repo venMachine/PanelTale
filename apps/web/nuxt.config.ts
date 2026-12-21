@@ -11,7 +11,7 @@ export default defineNuxtConfig({
   nitro: {
     devProxy: {
       "/api": {
-        target: "http://localhost:3100/api",
+        target: "http://localhost:3101/api",
         changeOrigin: true,
       },
     },

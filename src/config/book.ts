@@ -26,7 +26,8 @@ export function getBookStyleRule(styleId: string): BookStyleRule | null {
 export function getAllowedPages(styleId: string): number[] {
   const rule = getBookStyleRule(styleId);
   if (!rule) return [];
-  return Array.from({ length: (rule.maxPages - rule.minPages) / rule.pageStep + 1 }, (_, index) => rule.minPages + index * rule.pageStep);
+  const rangedPages = Array.from({ length: (rule.maxPages - rule.minPages) / rule.pageStep + 1 }, (_, index) => rule.minPages + index * rule.pageStep);
+  return [2, ...rangedPages];
 }
 
 export function getDefaultPageCount(styleId: string): number | null {

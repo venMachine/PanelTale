@@ -1,25 +1,45 @@
 <script setup lang="ts">
 import "~/components/account/account.css";
 import type { AccountOrderRow } from "~/components/account/types";
+import { clearStoredBookDraft } from "~/composables/useBookDraft";
 
 const { t, locale } = useI18n();
 const localePath = useLocalePath();
 const { email, refreshMe, apiFetch, logout } = useAuth();
+const config = useRuntimeConfig();
+const apiBase = (config.public.apiBase as string) || "";
+
+function startNewComic() {
+  clearStoredBookDraft(localStorage);
+  window.location.assign(localePath("/create/occasion"));
+}
+
+function withApiBase(url?: string | null) {
+  return url ? `${apiBase}${url}` : null;
+}
 
 const orders = ref<AccountOrderRow[]>([]);
 const loading = ref(true);
 const failed = ref(false);
 
+type ReaderPage = { number: number; url: string };
+
 const readerOpen = ref(false);
 const readerPage = ref(0);
 const readerOrderId = ref<string | null>(null);
-const readerPages = ref(["/fake-comic/cover.png", "/fake-comic/page-1.png"]);
+const readerPages = ref<ReaderPage[]>([]);
+const readerPagesLoading = ref(false);
+const readerPagesFailed = ref(false);
 const readerTotal = computed(() => readerPages.value.length);
 const readerImageStates = ref<Record<number, "loading" | "ready" | "error">>({});
+const readerZoomLevel = ref(1);
 const readerImageState = computed(() => {
+  if (readerPagesLoading.value) return "loading";
+  if (readerPagesFailed.value) return "error";
   if (readerTotal.value === 0) return "empty";
   return readerImageStates.value[readerPage.value] ?? "loading";
 });
+let readerPagesReq = 0;
 const readerTitle = computed(() => {
   const order = orders.value.find((item) => item.id === readerOrderId.value);
   if (!order) return t("account.reader.dialogLabel");
@@ -27,13 +47,19 @@ const readerTitle = computed(() => {
 });
 let previousActiveElement: HTMLElement | null = null;
 let previousBodyOverflow = "";
+let touchStartX = 0;
+let touchStartY = 0;
 
 function openReader(orderId: string) {
   previousActiveElement = document.activeElement as HTMLElement | null;
   previousBodyOverflow = document.body.style.overflow;
   readerOrderId.value = orderId;
   readerPage.value = 0;
-  readerImageStates.value = readerTotal.value > 0 ? { 0: "loading" } : {};
+  readerZoomLevel.value = 1;
+  readerPages.value = [];
+  readerImageStates.value = {};
+  readerPagesFailed.value = false;
+  readerPagesLoading.value = true;
   readerOpen.value = true;
   document.body.style.overflow = "hidden";
   document.getElementById("__nuxt")?.setAttribute("inert", "");
@@ -41,9 +67,28 @@ function openReader(orderId: string) {
     const closeBtn = document.querySelector<HTMLElement>(".pt-reader__close");
     closeBtn?.focus();
   });
+  void loadReaderPages(orderId);
+}
+
+async function loadReaderPages(orderId: string) {
+  const req = ++readerPagesReq;
+  try {
+    const res = await apiFetch(`/api/account/orders/${orderId}/pages`);
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as { pages: ReaderPage[] };
+    if (req !== readerPagesReq) return;
+    readerPages.value = data.pages.map((page) => ({ ...page, url: withApiBase(page.url) || page.url }));
+    readerImageStates.value = data.pages.length > 0 ? { 0: "loading" } : {};
+  } catch {
+    if (req !== readerPagesReq) return;
+    readerPagesFailed.value = true;
+  } finally {
+    if (req === readerPagesReq) readerPagesLoading.value = false;
+  }
 }
 
 function closeReader() {
+  readerPagesReq++;
   readerOpen.value = false;
   document.body.style.overflow = previousBodyOverflow;
   document.getElementById("__nuxt")?.removeAttribute("inert");
@@ -63,6 +108,46 @@ function readerNext() {
 
 function markReaderImage(state: "ready" | "error") {
   readerImageStates.value[readerPage.value] = state;
+}
+
+function resetReaderZoom() {
+  readerZoomLevel.value = 1;
+  const img = document.querySelector<HTMLImageElement>(".pt-reader__image");
+  if (img) img.style.width = "";
+}
+
+function toggleReaderZoom() {
+  if (readerZoomLevel.value > 1) {
+    resetReaderZoom();
+    return;
+  }
+  const img = document.querySelector<HTMLImageElement>(".pt-reader__image");
+  const fitWidth = img?.getBoundingClientRect().width ?? 0;
+  readerZoomLevel.value = 2;
+  if (img && fitWidth > 0) img.style.width = `${fitWidth * 2}px`;
+}
+
+function readerGoTo(page: number) {
+  if (page >= 0 && page < readerTotal.value) {
+    resetReaderZoom();
+    readerPage.value = page;
+  }
+}
+
+function onReaderTouchStart(e: TouchEvent) {
+  if (readerZoomLevel.value > 1) return;
+  touchStartX = e.touches[0]!.clientX;
+  touchStartY = e.touches[0]!.clientY;
+}
+
+function onReaderTouchEnd(e: TouchEvent) {
+  if (readerZoomLevel.value > 1) return;
+  const dx = e.changedTouches[0]!.clientX - touchStartX;
+  const dy = e.changedTouches[0]!.clientY - touchStartY;
+  if (Math.abs(dx) > 50 && Math.abs(dy) < Math.abs(dx) * 0.6) {
+    if (dx > 0) readerPrev();
+    else readerNext();
+  }
 }
 
 function trapFocus(e: KeyboardEvent) {
@@ -101,6 +186,7 @@ function onDocumentKeydown(e: KeyboardEvent) {
 }
 
 watch(readerPage, (page) => {
+  resetReaderZoom();
   if (readerTotal.value > 0 && !readerImageStates.value[page]) {
     readerImageStates.value[page] = "loading";
   }
@@ -128,7 +214,13 @@ async function load() {
   try {
     const res = await apiFetch("/api/account/orders");
     if (!res.ok) throw new Error(String(res.status));
-    orders.value = ((await res.json()) as { orders: AccountOrderRow[] }).orders;
+    const rows = ((await res.json()) as { orders: AccountOrderRow[] }).orders;
+    orders.value = rows.map((order) => ({
+      ...order,
+      coverUrl: withApiBase(order.coverUrl),
+      pageUrls: order.pageUrls?.map((url) => `${apiBase}${url}`),
+      pdfUrl: withApiBase(order.pdfUrl),
+    }));
   } catch {
     failed.value = true;
   } finally {
@@ -143,6 +235,7 @@ async function onLogout() {
 
 onMounted(load);
 onBeforeUnmount(() => {
+  readerPagesReq++;
   document.removeEventListener("keydown", onDocumentKeydown);
   if (readerOpen.value) {
     document.body.style.overflow = previousBodyOverflow;
@@ -169,7 +262,7 @@ onBeforeUnmount(() => {
       <div class="pt-account-empty__content">
         <p class="pt-account-overline">{{ t("account.emptyLabel") }}</p>
         <h1 class="pt-account-empty__title">{{ t("account.emptyTitle") }}</h1>
-        <NuxtLink :to="localePath('/create/occasion')" class="pt-account-create"><span aria-hidden="true">+</span>{{ t("account.create") }}</NuxtLink>
+        <NuxtLink :to="localePath('/create/occasion')" class="pt-account-create" @click.prevent="startNewComic"><span aria-hidden="true">+</span>{{ t("account.create") }}</NuxtLink>
       </div>
     </main>
 
@@ -200,77 +293,115 @@ onBeforeUnmount(() => {
           aria-labelledby="pt-reader-title"
         >
           <div class="pt-reader__backdrop" aria-hidden="true" @click="closeReader" />
-          <button
-            type="button"
-            class="pt-reader__close"
-            :aria-label="t('account.reader.close')"
-            @click="closeReader"
-          >
-            <span aria-hidden="true">&times;</span>
-          </button>
-
-          <div class="pt-reader__body">
-            <h2 id="pt-reader-title" class="visually-hidden">{{ readerTitle }}</h2>
-            <header class="pt-reader__mobile-header" aria-hidden="true">
-              <span class="pt-reader__mobile-title">{{ readerTitle }}</span>
+          <div class="pt-reader__shell">
+            <header class="pt-reader__header">
+              <h2 id="pt-reader-title" class="pt-reader__title">{{ readerTitle }}</h2>
+              <div class="pt-reader__header-controls">
+                <span class="pt-reader__page-count" aria-live="polite">
+                  {{ readerTotal === 0 ? 0 : readerPage + 1 }}&thinsp;/&thinsp;{{ readerTotal }}
+                </span>
+                <button
+                  v-if="readerImageState === 'ready'"
+                  type="button"
+                  class="pt-reader__zoom"
+                  :aria-label="readerZoomLevel > 1 ? t('account.reader.zoomFit') : t('account.reader.zoomIn')"
+                  @click="toggleReaderZoom"
+                >
+                  <span aria-hidden="true">{{ readerZoomLevel > 1 ? "⊖" : "⊕" }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="pt-reader__close"
+                  :aria-label="t('account.reader.close')"
+                  @click="closeReader"
+                >
+                  <span aria-hidden="true">&times;</span>
+                </button>
+              </div>
             </header>
 
-            <div class="pt-reader__stage">
-              <button
-                type="button"
-                class="pt-reader__arrow pt-reader__arrow--prev"
-                :aria-label="t('account.reader.prev')"
-                :disabled="readerTotal === 0 || readerPage === 0"
-                @click="readerPrev"
-              >
-                <span class="pt-reader__arrow-icon" aria-hidden="true">&#8592;</span>
-                <span class="pt-reader__arrow-label">{{ t("account.reader.prevShort") }}</span>
-              </button>
-
-              <div class="pt-reader__page">
-                <div class="pt-reader__viewport" :aria-busy="readerImageState === 'loading'">
-                  <div v-if="readerImageState === 'empty'" class="pt-reader__state" role="status">
-                    {{ t("account.reader.empty") }}
+            <div class="pt-reader__body">
+              <div class="pt-reader__stage">
+                <div
+                  class="pt-reader__page-wrapper"
+                  :class="{ 'pt-reader__page-wrapper--zoomed': readerZoomLevel > 1 }"
+                  @touchstart.passive="onReaderTouchStart"
+                  @touchend="onReaderTouchEnd"
+                >
+                  <div class="pt-reader__viewport" :aria-busy="readerImageState === 'loading'">
+                    <div v-if="readerImageState === 'empty'" class="pt-reader__state" role="status">
+                      {{ t("account.reader.empty") }}
+                    </div>
+                    <template v-else>
+                      <div v-if="readerImageState === 'loading'" class="pt-reader__state" role="status">
+                        <span class="pt-reader__loader" aria-hidden="true" />
+                        <span>{{ t("account.reader.loading") }}</span>
+                      </div>
+                      <div v-else-if="readerImageState === 'error'" class="pt-reader__state" role="alert">
+                        {{ t("account.reader.imageError") }}
+                      </div>
+                      <img
+                        v-show="readerImageState === 'ready'"
+                        :key="readerPages[readerPage]?.url"
+                        :src="readerPages[readerPage]?.url"
+                        :alt="t('account.reader.pageAlt', { page: readerPage + 1, total: readerTotal })"
+                        class="pt-reader__image"
+                        draggable="false"
+                        @load="markReaderImage('ready')"
+                        @error="markReaderImage('error')"
+                        @dblclick="toggleReaderZoom"
+                      />
+                    </template>
                   </div>
-                  <template v-else>
-                    <div v-if="readerImageState === 'loading'" class="pt-reader__state" role="status">
-                      <span class="pt-reader__loader" aria-hidden="true" />
-                      <span>{{ t("account.reader.loading") }}</span>
-                    </div>
-                    <div v-else-if="readerImageState === 'error'" class="pt-reader__state" role="alert">
-                      {{ t("account.reader.imageError") }}
-                    </div>
-                    <img
-                      v-show="readerImageState === 'ready'"
-                      :key="readerPages[readerPage]"
-                      :src="readerPages[readerPage]"
-                      :alt="t('account.reader.pageAlt', { page: readerPage + 1, total: readerTotal })"
-                      class="pt-reader__image"
-                      draggable="false"
-                      @load="markReaderImage('ready')"
-                      @error="markReaderImage('error')"
-                    />
-                  </template>
-                </div>
-
-                <div class="pt-reader__footer">
-                  <span class="pt-reader__indicator" aria-live="polite">
-                    {{ readerTotal === 0 ? 0 : readerPage + 1 }} / {{ readerTotal }}
-                  </span>
                 </div>
               </div>
-
-              <button
-                type="button"
-                class="pt-reader__arrow pt-reader__arrow--next"
-                :aria-label="t('account.reader.next')"
-                :disabled="readerTotal === 0 || readerPage === readerTotal - 1"
-                @click="readerNext"
-              >
-                <span class="pt-reader__arrow-label">{{ t("account.reader.nextShort") }}</span>
-                <span class="pt-reader__arrow-icon" aria-hidden="true">&#8594;</span>
-              </button>
             </div>
+
+            <footer class="pt-reader__footer">
+              <div class="pt-reader__nav-row">
+                <button
+                  type="button"
+                  class="pt-reader__nav-btn"
+                  :aria-label="t('account.reader.prev')"
+                  :disabled="readerTotal === 0 || readerPage === 0"
+                  @click="readerPrev"
+                >
+                  {{ t("account.reader.prevShort") }}
+                </button>
+                <span class="pt-reader__indicator">
+                  {{ readerTotal === 0 ? 0 : readerPage + 1 }} / {{ readerTotal }}
+                </span>
+                <button
+                  type="button"
+                  class="pt-reader__nav-btn"
+                  :aria-label="t('account.reader.next')"
+                  :disabled="readerTotal === 0 || readerPage === readerTotal - 1"
+                  @click="readerNext"
+                >
+                  {{ t("account.reader.nextShort") }}
+                </button>
+              </div>
+              <div
+                v-if="readerTotal > 4"
+                class="pt-reader__thumbnails"
+                role="listbox"
+                :aria-label="t('account.reader.thumbnails')"
+              >
+                <button
+                  v-for="(page, idx) in readerPages"
+                  :key="page.number"
+                  type="button"
+                  class="pt-reader__thumb"
+                  :class="{ 'pt-reader__thumb--active': idx === readerPage }"
+                  :aria-label="t('account.reader.pageAlt', { page: idx + 1, total: readerTotal })"
+                  :aria-selected="idx === readerPage"
+                  role="option"
+                  @click="readerGoTo(idx)"
+                >
+                  <img :src="page.url" alt="" loading="lazy" />
+                </button>
+              </div>
+            </footer>
           </div>
         </div>
       </Transition>

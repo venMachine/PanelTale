@@ -1,4 +1,5 @@
 import type { CharacterDesign, ComicScript, PanelRect, PanelScript } from "../generation/script";
+import { getStyle } from "../../styles/registry";
 
 /**
  * Промпты для image-генерации flow2.
@@ -17,6 +18,18 @@ export type TextMode = "art-only" | "in-image";
 
 function rectText(rect: PanelRect | null): string {
   return rect ? `x=${rect.x}, y=${rect.y}, w=${rect.width}, h=${rect.height}` : "none";
+}
+
+function stylePromptBlock(styleId: string, target: "cover" | "page"): string {
+  const style = getStyle(styleId);
+  const preset = target === "cover"
+    ? style.coverPromptPreset ?? style.promptPreset
+    : style.promptPreset;
+  return [
+    `SELECTED VISUAL STYLE — ${target === "cover" ? "COVER" : "INTERIOR PAGE"}: ${preset}`,
+    `STYLE RESTRICTIONS — avoid: ${style.negative}`,
+    "The selected style rules override any generic comic composition, lighting, palette or rendering expectations.",
+  ].join("\n");
 }
 
 function designBlock(bible: Record<string, CharacterDesign>): string {
@@ -64,11 +77,11 @@ function artOnlySuffix(): string {
 }
 
 function comicCoverSuffix(): string {
-  return "Commercial superhero comic book cover quality. Dramatic cinematic composition (heroic low-angle or back-to-back heroes), strong foreshortening, glowing rim light separating characters from a detailed atmospheric background, rich material textures, high-contrast color grading (warm subject against cool background). Keep every character's head, hair, and face strictly below the top 24% of the image; leave the top 24% as clean atmospheric sky/negative space for a bold full-width comic masthead logo.";
+  return "Professional comic cover composition with a clear focal hierarchy, expressive character poses and an atmospheric background. Rendering, palette and lighting must follow the selected visual style rules below. Keep every character's head, hair, and face strictly below the top 24% of the image; leave the top 24% as clean atmospheric negative space for a bold full-width title.";
 }
 
 function comicPageSuffix(): string {
-  return "Render a true multi-panel comic book page: crisp thin black panel borders separated by clean white gutters (4-8px), following the exact normalized panel regions. NEVER make a uniform slideshow of identical stacked rectangles: use varied panel widths and heights, a wide establishing shot, dynamic diagonal action with foreshortening, medium or medium-close reaction shots for dialogue (faces fully visible, not cropped or filling the whole frame), and a wide cinematic final panel. For any panel whose main subject is a character action or emotion, show that featured character facing the viewer (front or three-quarter view) with facial features clearly visible — never draw the featured character from behind or with their face buried in another character unless the visual explicitly asks for a back view or silhouette. Cinematic lighting with deep shadows, neon/rim highlights, calm low-detail background areas reserved for speech balloons, shallow depth of field in backgrounds, expressive adult or teen facial anatomy (not flat children's-book clipart).";
+  return "Render a true multi-panel comic page following the exact normalized panel regions. NEVER make a uniform slideshow of identical stacked rectangles: use varied panel widths and heights, a wide establishing shot, dynamic diagonal action with foreshortening, medium or medium-close reaction shots for dialogue (faces fully visible, not cropped or filling the whole frame), and a wide final panel. For any panel whose main subject is a character action or emotion, show that featured character facing the viewer (front or three-quarter view) with facial features clearly visible — never draw the featured character from behind or with their face buried in another character unless the visual explicitly asks for a back view or silhouette. Keep calm low-detail background areas reserved for speech balloons. Lighting, palette, line work and rendering must follow the selected visual style rules below; character anatomy and rendering must fit that style and the target audience.";
 }
 
 function inImageSuffix(locale: string): string {
@@ -85,7 +98,7 @@ export interface Flow2CoverPromptInput {
 
 export function buildFlow2CoverPrompt(input: Flow2CoverPromptInput): string {
   const { script, styleId, occasion } = input;
-  const textMode = input.textMode ?? "art-only";
+  const textMode = input.textMode ?? "in-image";
   const sections = [
     `Cover artwork for a personal comic book. Locale: ${script.locale}. Style: ${styleId}. Occasion: ${occasion}.`,
     textMode === "art-only" ? `Story title for narrative context only; never render it: "${script.title}"` : `Title: "${script.title}"`,
@@ -101,6 +114,8 @@ export function buildFlow2CoverPrompt(input: Flow2CoverPromptInput): string {
     ...script.cover.panels.map((p) => panelBlock(p, textMode)),
     "",
     comicCoverSuffix(),
+    "",
+    stylePromptBlock(styleId, "cover"),
     "",
     textMode === "art-only" ? artOnlySuffix() : inImageSuffix(script.locale),
   ];
@@ -120,7 +135,7 @@ export interface Flow2PagePromptInput {
 
 export function buildFlow2PagePrompt(input: Flow2PagePromptInput): string {
   const { script, styleId, pageNumber } = input;
-  const textMode = input.textMode ?? "art-only";
+  const textMode = input.textMode ?? "in-image";
   const page = script.pages[pageNumber - 1];
   if (!page || page.pageNumber !== pageNumber) {
     throw new Error(`Missing script page ${pageNumber}`);
@@ -144,6 +159,8 @@ export function buildFlow2PagePrompt(input: Flow2PagePromptInput): string {
     ...page.panels.map((p) => panelBlock(p, textMode)),
     "",
     comicPageSuffix(),
+    "",
+    stylePromptBlock(styleId, "page"),
     "",
     textMode === "art-only" ? artOnlySuffix() : inImageSuffix(script.locale),
   ];

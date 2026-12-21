@@ -2,29 +2,35 @@
 import WizardShell from "~/components/wizard/WizardShell.vue";
 import { STYLES } from "~/data/catalog";
 import { formatRetailPrice, getRetailPrice } from "~/data/pricing";
+import { previewStartErrorKey } from "~/composables/useBookDraft";
 
 const { t, locale } = useI18n();
 const localePath = useLocalePath();
 const route = useRoute();
 const router = useRouter();
-const { bookPath, occasionId, styleId, pageCount, format, printAvailable } = useBookQuery();
+const { occasionId, styleId, pageCount, format, printAvailable } = useBookQuery();
 const selectedFormat = ref<"print" | "digital">(format.value);
 const formatOptions = computed<Array<"print" | "digital">>(() => (printAvailable.value ? ["print", "digital"] : ["digital"]));
-const backendNote = ref(false);
+const previewStarting = ref(false);
 const bookSpread = ref<HTMLElement | null>(null);
 const formatButtons = ref<HTMLButtonElement[]>([]);
 const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]);
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
-const backPath = computed(() => bookPath("/create/story"));
+const backPath = computed(() => localePath("/account"));
 const { startPreview, fetchPreview, checkout } = useBookDraft();
 const checkoutPending = ref(false);
 const checkoutError = ref("");
+const previewStartError = ref("");
+const coverZoomOpen = ref(false);
+const coverZoomTrigger = ref<HTMLButtonElement | null>(null);
+let previousBodyOverflow = "";
 const previewState = ref<{ status: "not_started" | "queued" | "cover" | "page" | "ready" | "error"; coverUrl: string | null; pageUrl: string | null; provider?: "test" | "live" }>({
   status: "not_started",
   coverUrl: null,
   pageUrl: null,
 });
 const previewReady = computed(() => previewState.value.status === "ready");
+const previewPending = computed(() => ["queued", "cover", "page"].includes(previewState.value.status));
 const previewStatusText = computed(() =>
   previewState.value.status === "ready" && previewState.value.provider === "live"
     ? t("create.preview.genStatus.readyLive")
@@ -66,27 +72,49 @@ onBeforeUnmount(() => {
   window.removeEventListener("focus", finishBookAnimation);
   finishBookAnimation();
   if (previewPoll) clearInterval(previewPoll);
+  document.removeEventListener("keydown", onCoverZoomKeydown);
+  if (coverZoomOpen.value) document.body.style.overflow = previousBodyOverflow;
 });
 
+async function updatePreview() {
+  const state = await fetchPreview();
+  if (state) previewState.value = state;
+  if ((state?.status === "ready" || state?.status === "error") && previewPoll) {
+    clearInterval(previewPoll);
+    previewPoll = null;
+  }
+  return state;
+}
+
+function startPreviewPolling() {
+  if (!previewPoll) previewPoll = setInterval(updatePreview, 3000);
+}
+
 onMounted(async () => {
-  try {
-    await startPreview();
-  } catch {
-    // статус покажет ошибку без потери данных
-  }
-  const update = async () => {
-    const state = await fetchPreview();
-    if (state) previewState.value = state;
-    if ((state?.status === "ready" || state?.status === "error") && previewPoll) {
-      clearInterval(previewPoll);
-      previewPoll = null;
-    }
-  };
-  await update();
-  if (previewState.value.status !== "ready" && previewState.value.status !== "error") {
-    previewPoll = setInterval(update, 3000);
-  }
+  // Cover generation is started only by regeneratePreview (explicit button click).
+  await updatePreview();
+  if (previewPending.value) startPreviewPolling();
 });
+
+function onCoverZoomKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") closeCoverZoom();
+}
+
+function openCoverZoom() {
+  if (!previewReady.value || !previewState.value.coverUrl || coverZoomOpen.value) return;
+  previousBodyOverflow = document.body.style.overflow;
+  coverZoomOpen.value = true;
+  document.body.style.overflow = "hidden";
+  document.addEventListener("keydown", onCoverZoomKeydown);
+}
+
+function closeCoverZoom() {
+  if (!coverZoomOpen.value) return;
+  coverZoomOpen.value = false;
+  document.body.style.overflow = previousBodyOverflow;
+  document.removeEventListener("keydown", onCoverZoomKeydown);
+  void nextTick(() => coverZoomTrigger.value?.focus());
+}
 
 async function onCheckout() {
   if (!previewReady.value || checkoutPending.value) return;
@@ -107,8 +135,20 @@ function selectFormat(value: "print" | "digital") {
   router.replace({ query: { ...route.query, f: value } });
 }
 
-function showBackendNote() {
-  backendNote.value = true;
+async function regeneratePreview() {
+  if (previewStarting.value || previewPending.value || previewReady.value) return;
+  previewStarting.value = true;
+  previewStartError.value = "";
+  try {
+    await startPreview();
+    previewState.value = { ...previewState.value, status: "cover" };
+    await updatePreview();
+    if (previewPending.value) startPreviewPolling();
+  } catch (error) {
+    previewStartError.value = t(`create.preview.genStatus.${previewStartErrorKey(error)}`);
+  } finally {
+    previewStarting.value = false;
+  }
 }
 
 function onFormatKeydown(event: KeyboardEvent) {
@@ -133,26 +173,47 @@ function onFormatKeydown(event: KeyboardEvent) {
       <div class="book-column">
         <section class="book-stage" :aria-label="t('create.preview.spreadLabel')">
           <p class="book-stage__caption">{{ t("create.preview.firstSpread") }}</p>
-          <p class="book-stage__status" aria-live="polite">{{ previewStatusText }}</p>
           <div class="book-labels" aria-hidden="true">
             <span>{{ t("create.preview.cover") }}</span>
           </div>
           <div ref="bookSpread" class="book-spread">
             <div class="book-page book-page--cover">
-              <img
+              <button
                 v-if="previewReady && previewState.coverUrl"
-                class="real-preview"
-                :src="previewState.coverUrl"
+                ref="coverZoomTrigger"
+                type="button"
+                class="cover-zoom-trigger"
+                :aria-label="t('create.preview.zoomOpen')"
+                @click="openCoverZoom"
+              >
+                <img
+                  class="real-preview-backdrop"
+                  :src="previewState.coverUrl"
+                  alt=""
+                  aria-hidden="true"
+                  referrerpolicy="no-referrer"
+                />
+                <img
+                  class="real-preview"
+                  :src="previewState.coverUrl"
+                  :alt="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
+                  referrerpolicy="no-referrer"
+                />
+              </button>
+              <AppPicture
+                v-else
+                class="cover__picture"
+                :name="selectedStyle.image"
+                :widths="[320, 640]"
+                :width="640"
+                :height="954"
+                sizes="720px"
                 :alt="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
-                referrerpolicy="no-referrer"
+                eager
               />
-              <picture v-else class="cover__picture">
-                <source media="(max-width: 760px)" srcset="/img/figma/preview-mobile.png" />
-                <img src="/img/figma/preview-desktop.png" :alt="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })" />
-              </picture>
             </div>
           </div>
-          <UiButton variant="secondary" class="regen" @click="showBackendNote"><AppIcon name="sparkle" :size="12" />{{ t("create.preview.regen") }}</UiButton>
+          <UiButton variant="secondary" class="regen" :disabled="previewStarting || previewPending || previewReady" @click="regeneratePreview"><AppIcon name="sparkle" :size="12" />{{ t("create.preview.regen") }}</UiButton>
           <div class="locked-leaves" :aria-label="t('create.preview.lockedLabel')">
             <div class="locked-leaves__title">
               <AppIcon name="lock" :size="22" />
@@ -160,6 +221,12 @@ function onFormatKeydown(event: KeyboardEvent) {
             </div>
           </div>
         </section>
+        <p
+          v-if="previewStarting || previewPending || previewState.status === 'error' || previewStartError"
+          class="preview-feedback"
+          role="status"
+          aria-live="polite"
+        >{{ previewStartError || previewStatusText }}</p>
       </div>
 
       <aside class="order-sheet" aria-labelledby="format-title">
@@ -197,7 +264,6 @@ function onFormatKeydown(event: KeyboardEvent) {
 
         <UiButton block class="pay" :disabled="!previewReady || checkoutPending" @click="onCheckout"><AppIcon name="sparkle" :size="12" />{{ checkoutPending ? t("create.preview.checkoutPending") : t("create.preview.pay", { price: selectedPrice }) }}</UiButton>
         <small v-if="checkoutError" class="offer backend-note" aria-live="polite">{{ checkoutError }}</small>
-        <small v-if="backendNote" class="offer backend-note" aria-live="polite">{{ t("create.preview.backendNote") }}</small>
         <small class="offer">
           {{ t("create.preview.offer") }}
           <NuxtLink :to="localePath('/offer')">{{ t("create.preview.offerLink") }}</NuxtLink>.
@@ -212,13 +278,30 @@ function onFormatKeydown(event: KeyboardEvent) {
       <UiButton variant="secondary" :to="backPath"><AppIcon name="arrow-left" :size="12" />{{ t("wizard.back") }}</UiButton>
       <UiButton variant="secondary" :to="localePath('/account')">{{ t("nav.cabinet") }}</UiButton>
     </nav>
+    <Teleport to="body">
+      <div
+        v-if="coverZoomOpen && previewState.coverUrl"
+        class="cover-zoom-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
+        @click="closeCoverZoom"
+      >
+        <img
+          class="cover-zoom-modal__image"
+          :src="previewState.coverUrl"
+          :alt="t('create.preview.coverAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
+          referrerpolicy="no-referrer"
+        />
+      </div>
+    </Teleport>
   </WizardShell>
 </template>
 
 <style scoped>
 .preview-scene {
   position: relative;
-  margin-top: 168px;
+  margin-top: 100px;
   display: grid;
   grid-template-columns: minmax(0, 784px) 480px;
   gap: 48px;
@@ -235,7 +318,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .book-stage {
   position: relative;
-  height: 652px;
+  height: clamp(380px, 48vh, 520px);
   padding: 28px 32px 32px;
   overflow: hidden;
   border: 0;
@@ -256,21 +339,74 @@ function onFormatKeydown(event: KeyboardEvent) {
   font-size: 26px;
   line-height: 24px;
 }
-.book-stage__status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+.preview-feedback {
+  margin: 12px 0 0;
+  color: var(--paper);
+  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-size: 14px;
+  line-height: 20px;
 }
-.real-preview {
+.cover-zoom-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  appearance: none;
+}
+.cover-zoom-trigger:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.real-preview-backdrop {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transform: scale(1.12);
+  opacity: 0.55;
+}
+.real-preview {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.cover-zoom-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(27 31 54 / 94%);
+  cursor: zoom-out;
+}
+.cover-zoom-modal__image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
+  object-fit: contain;
+}
+@media (max-width: 640px) {
+  .cover-zoom-modal {
+    padding: 12px;
+  }
+  .cover-zoom-modal__image {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
 }
 .book-labels {
   position: absolute;
@@ -318,7 +454,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .regen.btn--secondary {
   position: absolute;
-  top: 572px;
+  bottom: 32px;
   left: 32px;
   width: 179px;
   height: 48px;
@@ -346,7 +482,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .locked-leaves {
   position: absolute;
-  top: 584px;
+  bottom: 44px;
   left: 451px;
   width: 269px;
   height: 24px;
@@ -397,7 +533,7 @@ function onFormatKeydown(event: KeyboardEvent) {
   flex-direction: column;
   gap: 20px;
   min-width: 0;
-  height: 652px;
+  height: clamp(380px, 48vh, 520px);
   padding: 32px 36px 36px;
   border: 0;
   background: var(--paper);
@@ -544,7 +680,7 @@ function onFormatKeydown(event: KeyboardEvent) {
   position: static;
   width: 100%;
   height: 60px;
-  min-height: 0;
+  min-height: 60px;
   margin: auto 0 0;
   border: 0;
   border-radius: 0;
@@ -744,7 +880,7 @@ function onFormatKeydown(event: KeyboardEvent) {
   }
   .pay {
     height: 56px;
-    min-height: 0;
+    min-height: 56px;
     margin-top: 4px;
   }
   .offer {
@@ -768,6 +904,84 @@ function onFormatKeydown(event: KeyboardEvent) {
     font-weight: 400;
     line-height: 24px;
     box-shadow: none;
+  }
+}
+@media (min-width: 1280px) {
+  .preview-scene {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    margin-top: 110px;
+    padding: 0;
+  }
+  .book-column {
+    height: 100%;
+  }
+  .book-stage {
+    height: 100%;
+  }
+  .book-spread {
+    width: auto;
+    height: min(calc(100% - 168px), 480px);
+    aspect-ratio: 3 / 2;
+  }
+  .order-sheet {
+    height: 100%;
+    gap: 14px;
+    padding: 24px 28px;
+  }
+  .formats {
+    gap: 14px;
+  }
+  .format-option,
+  .format-option--selected {
+    height: auto;
+    padding: 14px 18px;
+  }
+  .format-option__list {
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .format-option__list > span {
+    line-height: 20px;
+  }
+  .pay {
+    height: 52px;
+    min-height: 52px;
+  }
+  .offer {
+    line-height: 20px;
+  }
+}
+@media (min-width: 1280px) and (max-height: 850px) {
+  .order-sheet {
+    gap: 8px;
+    padding: 16px 20px;
+  }
+  .order-sheet h2 {
+    font-size: 24px;
+  }
+  .formats {
+    gap: 8px;
+  }
+  .format-option,
+  .format-option--selected {
+    padding: 10px 14px;
+  }
+  .format-option__list {
+    gap: 2px;
+    margin-top: 4px;
+  }
+  .format-option__list > span {
+    line-height: 18px;
+  }
+  .pay {
+    height: 44px;
+    min-height: 44px;
+  }
+  .offer {
+    font-size: 12px;
+    line-height: 18px;
   }
 }
 </style>

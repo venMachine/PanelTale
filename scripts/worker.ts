@@ -9,6 +9,8 @@ import { runFlow2StoryJob } from "../src/lib/flow2/runner";
 import { runFlow2CoverJob } from "../src/lib/flow2/cover-job";
 import { runFlow2FullJob } from "../src/lib/flow2/full-job";
 import { createFlow2Providers } from "../src/lib/flow2/providers";
+import { createTelegramAdapter, deliverPendingAdminEvents } from "../src/lib/admin-events";
+import { env } from "../src/lib/env";
 
 async function main() {
   const boss = await getBoss();
@@ -20,7 +22,25 @@ async function main() {
     createProviders: createFlow2Providers,
   });
   console.log("[worker] started, queues:", Object.values(QUEUES).join(", "));
+
+  const telegram = createTelegramAdapter(env());
+  let delivery: Promise<void> = Promise.resolve();
+  const deliverAdminEvents = () => {
+    delivery = delivery.then(async () => {
+      try {
+        const result = await deliverPendingAdminEvents({ database: db, adapter: telegram });
+        if (result.failed) console.error(`[worker] Telegram delivery failed for ${result.failed} event(s)`);
+      } catch (error) {
+        console.error("[worker] admin event delivery cycle failed", error);
+      }
+    });
+  };
+  deliverAdminEvents();
+  const deliveryTimer = setInterval(deliverAdminEvents, 15_000);
+
   const stop = async () => {
+    clearInterval(deliveryTimer);
+    await delivery;
     await boss.stop({ graceful: true });
     process.exit(0);
   };

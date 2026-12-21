@@ -27,7 +27,7 @@ const errorText = ref("");
 const polling = ref(false);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 1;
 
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
 const styleImage = computed(() => `stylecover-${styleId.value}`);
@@ -36,7 +36,6 @@ const nextPath = computed(() => bookPath("/preview"));
 
 const canGenerate = computed(() => draft.wishes.trim().length > 0 && !polling.value && attempts.value < MAX_ATTEMPTS);
 const canProceed = computed(() => status.value === "story_ready");
-const attemptsLeft = computed(() => MAX_ATTEMPTS - attempts.value);
 
 const progressSteps: StoryStatus[] = ["checking_model", "writing_story", "building_panels", "saving"];
 const currentProgressIndex = computed(() => {
@@ -267,12 +266,6 @@ onBeforeUnmount(() => {
           >
             <AppIcon name="sparkle" :size="12" />{{ t("create.story.generate") }}
           </button>
-          <p v-if="attempts > 0 && attempts < MAX_ATTEMPTS" class="story-attempts">
-            {{ t("create.story.attemptsLeft", { count: attemptsLeft }) }}
-          </p>
-          <p v-if="attempts >= MAX_ATTEMPTS && status !== 'story_ready'" class="story-attempts story-attempts--error">
-            {{ t("create.story.errors.maxAttempts") }}
-          </p>
         </div>
 
         <div v-if="polling || status === 'story_ready'" class="story-progress" aria-live="polite">
@@ -307,7 +300,6 @@ onBeforeUnmount(() => {
 <style scoped>
 .story-scene {
   position: relative;
-  height: 755px;
   display: grid;
   grid-template-columns: 480px minmax(0, 768px);
   gap: 64px;
@@ -345,22 +337,21 @@ onBeforeUnmount(() => {
 }
 .story-manuscript {
   grid-column: 2;
-  height: 698px;
   position: relative;
   z-index: 1;
   min-width: 0;
-  padding: 0;
+  padding: 40px 44px;
   border: 0;
   background: var(--paper);
   color: var(--ink);
   box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 .story-wishes {
-  position: absolute;
-  top: 40px;
-  left: 44px;
   display: block;
-  width: 680px;
+  width: 100%;
 }
 .story-wishes__label {
   display: block;
@@ -391,6 +382,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0;
   resize: none;
   transition: border-color 160ms ease, background-color 160ms ease;
+  box-sizing: border-box;
 }
 .story-wishes__input:focus-visible {
   outline: none;
@@ -407,14 +399,12 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 .story-actions {
-  position: absolute;
-  top: 232px;
-  left: 44px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   margin: 0;
+  width: 100%;
 }
 .story-generate {
   display: inline-flex;
@@ -456,14 +446,10 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 .story-progress {
-  position: absolute;
-  top: 312px;
-  left: 44px;
-  width: 680px;
-  height: 156px;
   margin: 0;
   padding-top: 24px;
   border-top: 1px solid rgb(27 31 54 / 0.2);
+  width: 100%;
 }
 .story-progress__steps {
   display: flex;
@@ -506,41 +492,38 @@ onBeforeUnmount(() => {
   background: var(--ink);
 }
 .story-result {
-  position: absolute;
-  top: 492px;
-  left: 44px;
-  width: 680px;
-  height: 118px;
   margin: 0;
   padding: 20px 24px;
   border: 1px solid rgb(27 31 54 / 0.2);
   background: transparent;
+  width: 100%;
+  box-sizing: border-box;
 }
 .story-result__title {
   margin: 0;
   font-family: "PanelTale Garamond", "Noto Serif SC", serif;
   font-size: 24px;
   font-weight: 400;
-  line-height: 24px;
+  line-height: 1.3;
   letter-spacing: 0;
+  overflow-wrap: break-word;
 }
 .story-result__logline {
   margin: 12px 0 0;
   color: var(--ink-soft);
   font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   font-size: 14px;
-  line-height: 24px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
 }
 .story-error {
-  position: absolute;
-  top: 634px;
-  left: 44px;
   margin: 0;
   color: var(--vermilion);
   font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
   font-size: 13px;
   font-weight: 400;
   line-height: 24px;
+  width: 100%;
 }
 .story-error::before {
   content: "";
@@ -565,20 +548,12 @@ onBeforeUnmount(() => {
     max-width: 416px;
     margin-top: 48px;
   }
-  .story-wishes,
-  .story-progress,
-  .story-result,
-  .story-actions,
-  .story-error {
-    left: 32px;
-    right: 32px;
-    width: auto;
+  .story-manuscript {
+    padding: 32px;
   }
 }
 @media (max-width: 760px) {
   .story-scene {
-    height: auto;
-    min-height: 0;
     grid-template-columns: 1fr;
     gap: 24px;
     padding: 0 20px 24px;
@@ -587,36 +562,42 @@ onBeforeUnmount(() => {
     display: none;
   }
   .story-manuscript {
-    height: auto;
-  }
-  .story-manuscript {
     grid-column: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    margin-inline: 0;
     padding: 20px;
-    box-shadow: none;
-  }
-  .story-wishes,
-  .story-actions,
-  .story-progress,
-  .story-result,
-  .story-error {
-    position: static;
-    width: 100%;
-    height: auto;
-    margin: 0;
+    gap: 20px;
   }
   .story-wishes__input {
     margin-top: 12px;
-  }
-  .story-wishes__input {
     min-height: 100px;
     font-size: 1rem;
   }
   .story-generate {
     width: 100%;
+  }
+}
+@media (min-width: 1280px) and (max-height: 1200px) {
+  .story-manuscript {
+    padding: 24px 32px;
+    gap: 16px;
+  }
+  .story-wishes__input {
+    height: 88px;
+    margin-top: 12px;
+  }
+  .story-generate {
+    height: 44px;
+  }
+  .story-progress {
+    padding-top: 16px;
+  }
+  .story-progress__steps {
+    gap: 8px;
+  }
+  .story-result {
+    padding: 12px 16px;
+  }
+  .story-result__logline {
+    margin-top: 8px;
   }
 }
 </style>

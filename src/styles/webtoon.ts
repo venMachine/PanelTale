@@ -10,8 +10,11 @@ export const webtoon: StyleConfig = {
     zh: "全彩竖版条漫，柔和电影感光线",
   },
   promptPreset:
-    "Korean webtoon panel, clean digital line art, soft cel shading with gentle gradients, pastel cinematic lighting, attractive modern character design that keeps the reference likeness, romance drama atmosphere",
-  negative: "photorealism, rough sketch, heavy halftone, 3D render, extra fingers, deformed face",
+    "Korean webtoon (вебтун), FULL-COLOR Korean webtoon comic art. Clean polished digital line art, cel shading with soft gradients, attractive modern character design that preserves the reference likeness, expressive faces, fashionable anatomy and cinematic digital lighting. Use intentional color on characters, backgrounds and effects throughout every page. Do not render as black-and-white manga, watercolor picture book or Western superhero comic.",
+  coverPromptPreset:
+    "Korean webtoon (вебтун), FULL-COLOR Korean webtoon cover. Polished clean digital line art, cel shading, attractive modern character design, expressive faces, cinematic color lighting and a strong vertical composition. Not monochrome manga, not watercolor and not a Western superhero cover.",
+  negative:
+    "black-and-white pages, monochrome, manga ink and screentones, watercolor picture book, Western superhero rendering, photorealism, rough sketch, heavy halftone, 3D render, extra fingers, deformed face",
   sheetPreset:
     "webtoon character design sheet, front, three-quarter and side views, full body and face close-up, plain soft gradient background, clean digital colour",
   readingDirection: "vertical",

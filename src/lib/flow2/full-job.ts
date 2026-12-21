@@ -1,12 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "../db";
-import { buildFlow2PagePrompt, assertImagePromptClean, type TextMode } from "./image-prompts";
-import { loadFlow2ImageReferences, AitunnelFlow2ImageProvider, FakeFlow2ImageProvider, type Flow2ImageProvider } from "./image-provider";
+import { keys, storage } from "../storage";
+import { buildFlow2PagePrompt, assertImagePromptClean } from "./image-prompts";
+import { loadFlow2ImageReferences, createFullJobImageProvider, FakeFlow2ImageProvider, type Flow2ImageProvider } from "./image-provider";
 import { productionProfileFromRevision, type ProductionProfile } from "../generation/profile";
+import { buildFlow2Pdf } from "./pdf";
 import { assertComicRevisionComplete } from "../generation/completeness";
 import { runFlow2PhotoCleanup } from "./photo-cleanup";
 import { getPagePanels } from "./render-page";
-import { generateWithVlmAndTypeset } from "./generate-with-vlm";
+import { generateWithVlm } from "./generate-with-vlm";
 import type { VlmReviewer } from "./vlm-qa";
 
 /**
@@ -16,7 +18,7 @@ import type { VlmReviewer } from "./vlm-qa";
  * Использует существующую обложку (page 0) без повторной генерации.
  * Генерирует страницы 1..pageCount одной моделью revision.
  *
- * Использует generateWithVlmAndTypeset для оркестрации generate→VLM→typeset с retry.
+ * Использует generateWithVlm: модель рисует текст внутри страницы, затем VLM проверяет результат.
  *
  * При ошибке: revision → interrupted, order → GENERATING, готовые страницы сохранены.
  * При успехе: assertComicRevisionComplete → photo-cleanup → revision/order READY.
@@ -24,7 +26,6 @@ import type { VlmReviewer } from "./vlm-qa";
 
 export interface RunFlow2FullJobOptions {
   provider?: Flow2ImageProvider;
-  textMode?: TextMode;
   vlmReviewer?: VlmReviewer;
 }
 
@@ -48,6 +49,19 @@ function requestIdOf(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "requestId" in error
     ? (error as { requestId?: string }).requestId
     : undefined;
+}
+
+function reasonOf(error: unknown): string {
+  const message = error instanceof Error ? error.message : "unknown";
+  if (typeof error !== "object" || error === null) return message.slice(0, 500);
+  const record = error as { code?: unknown; diagnostics?: unknown };
+  const diagnostics = typeof record.diagnostics === "object" && record.diagnostics !== null
+    ? record.diagnostics as { stage?: unknown; causeCode?: unknown }
+    : {};
+  const code = [record.code, diagnostics.causeCode].find((value): value is string => typeof value === "string" && value.length > 0);
+  const stage = typeof diagnostics.stage === "string" && diagnostics.stage.length > 0 ? diagnostics.stage : undefined;
+  const details = [code ? `code=${code}` : null, stage ? `stage=${stage}` : null].filter(Boolean).join(", ");
+  return `${message}${details ? ` (${details})` : ""}`.slice(0, 500);
 }
 
 export async function runFlow2FullJob(
@@ -81,7 +95,6 @@ export async function runFlow2FullJob(
 
   await db.order.update({ where: { id: orderId }, data: { status: "GENERATING" } });
 
-  const textMode = options.textMode ?? "art-only";
 
   try {
     for (let pageNumber = 1; pageNumber <= order.pageCount; pageNumber++) {
@@ -95,13 +108,13 @@ export async function runFlow2FullJob(
         script: profile.script,
         styleId: order.styleId,
         pageNumber,
-        textMode,
+        textMode: "in-image",
       });
       assertImagePromptClean(prompt);
 
       const panels = getPagePanels(profile.script, pageNumber);
 
-      const result = await generateWithVlmAndTypeset({
+      const result = await generateWithVlm({
         provider,
         modelId,
         prompt,
@@ -113,12 +126,11 @@ export async function runFlow2FullJob(
         script: profile.script,
         orderId,
         revision,
-        textMode,
         vlmReviewer: options.vlmReviewer,
         context: `Page ${pageNumber}/${order.pageCount}, style=${order.styleId}`,
       });
 
-      const key = result.renderResult.renderKey;
+      const key = result.pageKey;
 
       const requestMeta: Record<string, unknown> = {
         revision,
@@ -129,11 +141,11 @@ export async function runFlow2FullJob(
       if (result.vlmCosts.length) {
         requestMeta.vlm = result.vlmCosts;
       }
-      if (result.warnings.length) {
-        requestMeta.renderWarnings = result.warnings;
-      }
       if (result.retryCount > 0) {
         requestMeta.retryCount = result.retryCount;
+      }
+      if (result.warnings.length) {
+        requestMeta.renderWarnings = result.warnings;
       }
 
       await db.$transaction([
@@ -162,6 +174,24 @@ export async function runFlow2FullJob(
 
     await assertComicRevisionComplete(orderId, revision);
 
+    const pdfKey = keys.pdf(orderId, "digital");
+    const store = storage();
+    if (!(await store.get(pdfKey))) {
+      const completedPages = await db.page.findMany({
+        where: { orderId },
+        orderBy: { number: "asc" },
+      });
+      const images = [] as Buffer[];
+      for (const page of completedPages) {
+        if (!page.renderKey) throw new Error(`Page ${page.number} has no renderKey`);
+        const image = await store.get(page.renderKey);
+        if (!image) throw new Error(`Page ${page.number} image is missing from storage`);
+        images.push(image);
+      }
+      const pdf = await buildFlow2Pdf(images);
+      await store.put(pdfKey, pdf, "application/pdf");
+    }
+
     await runFlow2PhotoCleanup(orderId);
 
     await db.$transaction([
@@ -171,13 +201,13 @@ export async function runFlow2FullJob(
       }),
       db.order.update({
         where: { id: orderId },
-        data: { status: "READY" },
+        data: { status: "READY", pdfKey },
       }),
     ]);
 
     return { status: "ready", revision, modelId };
   } catch (error) {
-    const reason = error instanceof Error ? error.message.slice(0, 500) : "unknown";
+    const reason = reasonOf(error);
     const lastSuccessPage = (
       await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } })
     ).lastSuccessPage;
@@ -204,7 +234,7 @@ export async function runFlow2FullJob(
 
 function createDefaultProvider(modelId: string): Flow2ImageProvider {
   if (process.env.GENERATION_PROVIDER === "aitunnel") {
-    return new AitunnelFlow2ImageProvider(modelId, { explicitStart: true });
+    return createFullJobImageProvider(modelId);
   }
   return new FakeFlow2ImageProvider(modelId);
 }

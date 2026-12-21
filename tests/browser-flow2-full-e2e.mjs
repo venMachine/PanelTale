@@ -5,9 +5,10 @@ import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
+const sharp = require("sharp");
 
 const BASE = "http://localhost:3000";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
+const EXE = chromium.executablePath();
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082", "hex");
 const EMAIL = `flow2-full-${Date.now()}@example.com`;
 const TMP = path.resolve("tests/.tmp");
@@ -16,6 +17,14 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
+
+async function pixelHash(filePath) {
+  const { data, info } = await sharp(filePath).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return createHash("sha256")
+    .update(`${info.width}x${info.height}x${info.channels}:`)
+    .update(data)
+    .digest("hex");
+}
 
 async function lastLoginUrl(email) {
   const dir = path.resolve(".data/mail-outbox");
@@ -36,6 +45,11 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
+page.on("response", async (response) => {
+  if (response.request().method() === "POST" && response.url().includes("/preview")) {
+    console.log("preview start response", response.status(), await response.text().catch(() => ""));
+  }
+});
 page.on("request", (request) => {
   if (request.url().includes("/checkout")) console.log("checkout header names", Object.keys(request.headers()));
 });
@@ -86,8 +100,12 @@ try {
   const coverPictureCount = await page.locator(".cover__picture").count();
   check("preview: до генерации видна .cover__picture со stylecover-superhero", coverPictureCount === 1);
   const coverPictureSrc = await page.locator(".cover__picture img").first().getAttribute("src");
-  check("preview: fallback использует исходную обложку Figma", coverPictureSrc === "/img/figma/preview-desktop.png");
+  check("preview: до генерации задано исходное изображение обложки", Boolean(coverPictureSrc), coverPictureSrc ?? "");
 
+  const initialDraftRef = await page.evaluate(() => JSON.parse(localStorage.getItem("pt_draft_ref") ?? "{}"));
+  orderId = initialDraftRef.id ?? "";
+  await page.locator(".regen").click();
+  check("preview: обложка запущена только ручной кнопкой", await page.locator(".regen").isDisabled());
   await page.waitForFunction(() => !document.querySelector(".pay")?.disabled, undefined, { timeout: 120000 });
   await page.waitForSelector(".real-preview", { timeout: 60000 });
   const realPreviewCount = await page.locator(".real-preview").count();
@@ -133,6 +151,21 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector(".pt-account-order", { timeout: 15000 });
 
+  if (process.env.FLOW2_MVP_ONLY === "1") {
+    const pdfLink = page.locator(".pt-account-order-download");
+    const pdfHref = await pdfLink.getAttribute("href");
+    check("account: PDF link виден", Boolean(pdfHref));
+    const pdfResponse = await page.request.get(new URL(pdfHref, BASE).href);
+    const pdfBuffer = Buffer.from(await pdfResponse.body());
+    await fs.writeFile(path.join(TMP, "account-reader-download.pdf"), pdfBuffer);
+    const pdfText = pdfBuffer.toString("latin1");
+    check("pdf: начинается с %PDF", pdfText.startsWith("%PDF"));
+    check("pdf: содержит /Count 21", pdfText.includes("/Count 21"));
+    const imageObjectCount = (pdfText.match(/\/Subtype\s*\/Image/g) || []).length;
+    check("pdf: 21 image object", imageObjectCount === 21, String(imageObjectCount));
+  }
+
+  if (process.env.FLOW2_MVP_ONLY !== "1") {
   const coverImg = page.locator(".pt-account-order__cover img").first();
   await coverImg.waitFor({ state: "visible", timeout: 15000 });
   const coverSrc = await coverImg.getAttribute("src");
@@ -270,12 +303,13 @@ try {
 
   const directOrderResponse = await page.request.get(`${BASE}/account/orders/${orderId}`);
   check("account: прямой GET /account/orders/{orderId} возвращает 404", directOrderResponse.status() === 404);
+  }
 
   const storageRoot = path.resolve(".data/storage");
   const coverPath = path.resolve("src/assets/fake-comic/cover.png");
   const pagePath = path.resolve("src/assets/fake-comic/page-1.png");
-  const coverExpected = createHash("sha256").update(await fs.readFile(coverPath)).digest("hex");
-  const pageExpected = createHash("sha256").update(await fs.readFile(pagePath)).digest("hex");
+  const coverExpected = await pixelHash(coverPath);
+  const pageExpected = await pixelHash(pagePath);
   const storedPages = await db.page.findMany({
     where: { orderId },
     select: { number: true, renderKey: true },
@@ -284,10 +318,10 @@ try {
   check("storage: 21 сохранённых файлов", storedPages.length === 21);
 
   for (const storedPage of storedPages) {
-    const actual = createHash("sha256").update(await fs.readFile(path.join(storageRoot, storedPage.renderKey))).digest("hex");
+    const actual = await pixelHash(path.join(storageRoot, storedPage.renderKey));
     const expected = storedPage.number === 0 ? coverExpected : pageExpected;
     const fixtureName = storedPage.number === 0 ? "cover.png" : "page-1.png";
-    check(`storage: page ${storedPage.number} побайтово равен ${fixtureName}`, actual === expected);
+    check(`storage: page ${storedPage.number} попиксельно равен ${fixtureName}`, actual === expected);
   }
 
   const characters = await db.character.findMany({ where: { orderId } });

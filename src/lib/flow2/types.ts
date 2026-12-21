@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { comicScriptSchema, type ComicScript } from "../generation/script";
 
-export const FLOW2_STORY_MODELS = ["gpt-6.2-sol", "claude-sonnet-4.6", "gpt-6.1-sol"] as const;
+export const FLOW2_STORY_MODELS = ["gemini-helium", "qwen4-max", "deepseek-v4.1-flash-1214"] as const;
 export type Flow2ModelId = (typeof FLOW2_STORY_MODELS)[number];
 
-export const FLOW2_MAX_ATTEMPTS = 3;
+export const FLOW2_MAX_ATTEMPTS = 1;
 
 export const flow2StoryStatuses = [
   "idle",
