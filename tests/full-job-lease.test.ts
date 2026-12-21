@@ -13,6 +13,7 @@ let runFlow2CoverJob: typeof import("../src/lib/flow2").runFlow2CoverJob;
 let runFlow2FullJob: typeof import("../src/lib/flow2").runFlow2FullJob;
 let FakeFlow2StoryProvider: typeof import("../src/lib/flow2").FakeFlow2StoryProvider;
 let FakeFlow2ImageProvider: typeof import("../src/lib/flow2").FakeFlow2ImageProvider;
+let handleFull: typeof import("../src/lib/flow2/worker-handlers").handleFull;
 
 const createdOrders: string[] = [];
 
@@ -66,6 +67,7 @@ beforeAll(async () => {
   runFlow2FullJob = flow2.runFlow2FullJob;
   FakeFlow2StoryProvider = flow2.FakeFlow2StoryProvider;
   FakeFlow2ImageProvider = flow2.FakeFlow2ImageProvider;
+  ({ handleFull } = await import("../src/lib/flow2/worker-handlers"));
 });
 
 afterAll(async () => {
@@ -146,6 +148,166 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.status).toBe("interrupted");
     expect(storedRevision.lockedBy).toBeNull();
     expect(storedRevision.lockedUntil).toBeNull();
+  });
+
+  it("handleFull surfaces both generation and interrupted-persistence failures", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const original = new Error("deterministic full generation failure");
+    const persistence = new Error("deterministic interrupted write failure");
+    const provider = {
+      modelId: "gpt-image-2.6-sunburst",
+      generate: async () => { throw original; },
+    };
+    const transactionSpy = vi.spyOn(db, "$transaction").mockRejectedValue(persistence);
+
+    let rejection: unknown;
+    try {
+      rejection = await handleFull(
+        { orderId: order.id, revision, flowVersion: 2 },
+        {
+          db,
+          runFull: (orderId: string, revisionNumber: number) => runFlow2FullJob(orderId, revisionNumber, { provider }),
+          runStory: vi.fn(),
+          runCover: vi.fn(),
+          createProviders: vi.fn(),
+        } as never,
+      ).then(() => null, (error: unknown) => error);
+    } finally {
+      transactionSpy.mockRestore();
+    }
+
+    expect(rejection).toBeInstanceOf(AggregateError);
+    expect((rejection as AggregateError).errors).toEqual([original, persistence]);
+  });
+
+  it("surfaces both generation and last-success read failures", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const original = new Error("deterministic generation failure before rejected read");
+    const readFailure = new Error("deterministic last-success read failure");
+    const provider = {
+      modelId: "gpt-image-2.6-sunburst",
+      generate: async () => { throw original; },
+    };
+    const originalRead = db.comicRevision.findUniqueOrThrow.bind(db.comicRevision);
+    let readCalls = 0;
+    const readSpy = vi.spyOn(db.comicRevision, "findUniqueOrThrow").mockImplementation((async (args: unknown) => {
+      readCalls += 1;
+      if (readCalls === 2) throw readFailure;
+      return originalRead(args as never);
+    }) as never);
+
+    let rejection: unknown;
+    try {
+      rejection = await runFlow2FullJob(order.id, revision, { provider })
+        .then(() => null, (error: unknown) => error);
+    } finally {
+      readSpy.mockRestore();
+    }
+
+    expect(readCalls).toBe(2);
+    expect(rejection).toBeInstanceOf(AggregateError);
+    expect((rejection as AggregateError).errors).toEqual([original, readFailure]);
+  });
+
+  it("preserves generated pages and omits a next page when PDF finalization fails", async () => {
+    const { order, revision } = await makePaidWithCover(2);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const { keys, storage } = await import("../src/lib/storage");
+    const store = storage();
+    const originalGet = store.get.bind(store);
+    const pdfKey = keys.pdf(order.id, "digital");
+    const getSpy = vi.spyOn(store, "get").mockImplementation(async (key) => {
+      if (key === pdfKey) throw new Error("deterministic PDF failure");
+      return originalGet(key);
+    });
+
+    let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
+    try {
+      result = await runFlow2FullJob(order.id, revision, { provider });
+    } finally {
+      getSpy.mockRestore();
+    }
+
+    expect(result.status).toBe("interrupted");
+    expect(result.pageNumber).toBeUndefined();
+    expect(result.reason).toContain("deterministic PDF failure");
+    expect(result.reason).toContain("stage=pdf");
+    expect(provider.calls).toBe(2);
+    expect(await db.page.count({ where: { orderId: order.id } })).toBe(3);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
+    })).toBe(2);
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("interrupted");
+    expect(storedRevision.lastSuccessPage).toBe(2);
+    expect(storedRevision.errorReason).toContain("deterministic PDF failure");
+    expect(storedRevision.errorReason).toContain("stage=pdf");
+  });
+
+  it("preserves generated pages and omits a next page when photo cleanup fails", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const cleanupSpy = vi.spyOn(db.character, "findMany")
+      .mockRejectedValue(new Error("deterministic cleanup failure"));
+
+    let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
+    try {
+      result = await runFlow2FullJob(order.id, revision, { provider });
+    } finally {
+      cleanupSpy.mockRestore();
+    }
+
+    expect(result.status).toBe("interrupted");
+    expect(result.pageNumber).toBeUndefined();
+    expect(result.reason).toContain("deterministic cleanup failure");
+    expect(result.reason).toContain("stage=cleanup");
+    expect(provider.calls).toBe(1);
+    expect(await db.page.count({ where: { orderId: order.id } })).toBe(2);
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("interrupted");
+    expect(storedRevision.lastSuccessPage).toBe(1);
+    expect(storedRevision.errorReason).toContain("stage=cleanup");
+  });
+
+  it("keeps READY-transaction failure in finalization without inventing a next page", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const readyFailure = new Error("deterministic READY transaction failure");
+    const originalTransaction = db.$transaction.bind(db);
+    let transactionCalls = 0;
+    const transactionSpy = vi.spyOn(db, "$transaction").mockImplementation((async (callback: unknown) => {
+      transactionCalls += 1;
+      if (transactionCalls === 2) throw readyFailure;
+      return originalTransaction(callback as never);
+    }) as never);
+
+    let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
+    try {
+      result = await runFlow2FullJob(order.id, revision, { provider });
+    } finally {
+      transactionSpy.mockRestore();
+    }
+
+    expect(result.status).toBe("interrupted");
+    expect(result.pageNumber).toBeUndefined();
+    expect(result.reason).toContain("deterministic READY transaction failure");
+    expect(result.reason).toContain("stage=finalize");
+    expect(provider.calls).toBe(1);
+    expect(await db.page.count({ where: { orderId: order.id } })).toBe(2);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
+    })).toBe(1);
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("interrupted");
+    expect(storedRevision.lastSuccessPage).toBe(1);
+    expect(storedRevision.errorReason).toContain("stage=finalize");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
   });
 
   it("clears a claimed lease when post-claim provider setup fails and allows retry", async () => {

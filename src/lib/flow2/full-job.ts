@@ -120,6 +120,7 @@ export async function runFlow2FullJob(
     return { status: "already_running", revision, modelId };
   }
 
+  let postProcessingStage: "pdf" | "cleanup" | "finalize" | null = null;
   try {
     const provider = options.provider ?? createDefaultProvider(modelId);
     const leasedProvider: Flow2ImageProvider = {
@@ -246,6 +247,7 @@ export async function runFlow2FullJob(
 
     await assertComicRevisionComplete(orderId, revision);
 
+    postProcessingStage = "pdf";
     const pdfKey = keys.pdf(orderId, "digital");
     const store = storage();
     if (!(await store.get(pdfKey))) {
@@ -264,8 +266,10 @@ export async function runFlow2FullJob(
       await store.put(pdfKey, pdf, "application/pdf");
     }
 
+    postProcessingStage = "cleanup";
     await runFlow2PhotoCleanup(orderId);
 
+    postProcessingStage = "finalize";
     await db.$transaction(async (tx) => {
       const completed = await tx.comicRevision.updateMany({
         where: { orderId, revision, status: "running", lockedBy: ownerToken, lockedUntil: { gt: new Date() } },
@@ -282,30 +286,41 @@ export async function runFlow2FullJob(
 
     return { status: "ready", revision, modelId };
   } catch (error) {
-    const reason = reasonOf(error);
-    const lastSuccessPage = (
-      await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } })
-    ).lastSuccessPage;
-    const failedPage = lastSuccessPage + 1;
+    const baseReason = reasonOf(error);
+    const reason = postProcessingStage && !baseReason.includes(`stage=${postProcessingStage}`)
+      ? `${baseReason} (stage=${postProcessingStage})`.slice(0, 500)
+      : baseReason;
+    let failedPage: number | undefined;
+    try {
+      const lastSuccessPage = (
+        await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } })
+      ).lastSuccessPage;
+      failedPage = postProcessingStage ? undefined : lastSuccessPage + 1;
 
-    await db.$transaction(async (tx) => {
-      const updated = await tx.comicRevision.updateMany({
-        where: { orderId, revision, lockedBy: ownerToken },
-        data: {
-          status: "interrupted",
-          errorReason: reason,
-          errorRequestId: requestIdOf(error),
-          lockedBy: null,
-          lockedUntil: null,
-        },
-      });
-      if (updated.count === 1) {
-        await tx.order.update({
-          where: { id: orderId },
-          data: { status: "GENERATING" },
+      await db.$transaction(async (tx) => {
+        const updated = await tx.comicRevision.updateMany({
+          where: { orderId, revision, lockedBy: ownerToken },
+          data: {
+            status: "interrupted",
+            errorReason: reason,
+            errorRequestId: requestIdOf(error),
+            lockedBy: null,
+            lockedUntil: null,
+          },
         });
-      }
-    });
+        if (updated.count === 1) {
+          await tx.order.update({
+            where: { id: orderId },
+            data: { status: "GENERATING" },
+          });
+        }
+      });
+    } catch (persistenceError) {
+      throw new AggregateError(
+        [error, persistenceError],
+        `${reason}; interrupted-state persistence failed: ${persistenceError instanceof Error ? persistenceError.message : "unknown"}`,
+      );
+    }
 
     return { status: "interrupted", revision, modelId, pageNumber: failedPage, reason };
   }

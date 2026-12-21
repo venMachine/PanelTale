@@ -1,5 +1,5 @@
 import type PgBoss from "pg-boss";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { QUEUES } from "../queue";
 import { runFlow2StoryJob } from "./runner";
 import { runFlow2CoverJob } from "./cover-job";
@@ -32,35 +32,95 @@ interface FullJobData {
 }
 
 async function handleStory(data: StoryJobData, deps: Flow2WorkerDeps) {
-  const order = await deps.db.order.findUniqueOrThrow({
-    where: { id: data.orderId },
-    select: {
-      occasion: true,
-      styleId: true,
-      pageCount: true,
-      locale: true,
-      characters: { select: { name: true, role: true, description: true } },
-    },
-  });
-  if (!order.pageCount) throw new Error("pageCount is required");
-  await deps.runStory(data.orderId, data.revision, {
-    occasion: order.occasion,
-    styleId: order.styleId,
-    pageCount: order.pageCount,
-    locale: order.locale as "ru" | "en" | "zh",
-    heroes: order.characters.map((hero) => ({ name: hero.name, role: hero.role ?? "", description: hero.description ?? "" })),
-    wishes: data.wishes,
-  }, { providers: deps.createProviders({ explicitStart: true }) });
+  let currentStoryJson: Prisma.JsonValue | null | undefined;
+  let result: Awaited<ReturnType<Flow2WorkerDeps["runStory"]>>;
+  try {
+    const order = await deps.db.order.findUniqueOrThrow({
+      where: { id: data.orderId },
+      select: {
+        occasion: true,
+        styleId: true,
+        pageCount: true,
+        locale: true,
+        storyJson: true,
+        characters: { select: { name: true, role: true, description: true } },
+      },
+    });
+    currentStoryJson = order.storyJson as Prisma.JsonValue | null;
+    if (!order.pageCount) throw new Error("pageCount is required");
+    result = await deps.runStory(data.orderId, data.revision, {
+      occasion: order.occasion,
+      styleId: order.styleId,
+      pageCount: order.pageCount,
+      locale: order.locale as "ru" | "en" | "zh",
+      heroes: order.characters.map((hero) => ({ name: hero.name, role: hero.role ?? "", description: hero.description ?? "" })),
+      wishes: data.wishes,
+    }, { providers: deps.createProviders({ explicitStart: true }) });
+  } catch (error) {
+    if (
+      currentStoryJson === undefined ||
+      currentStoryJson === null ||
+      typeof currentStoryJson !== "object" ||
+      Array.isArray(currentStoryJson) ||
+      currentStoryJson.revision !== data.revision
+    ) {
+      throw error;
+    }
+
+    const storyJson = {
+      title: null,
+      logline: null,
+      script: null,
+      scriptHash: null,
+      modelId: null,
+      requestId: null,
+      costRub: null,
+      ...currentStoryJson,
+      flowVersion: 2,
+      status: "story_error",
+      attempts: data.revision,
+      revision: data.revision,
+      error: error instanceof Error ? error.message.slice(0, 500) : "unknown",
+    } as unknown as Prisma.InputJsonValue;
+    try {
+      await deps.db.order.updateMany({
+        where: {
+          id: data.orderId,
+          storyJson: { equals: currentStoryJson as Prisma.InputJsonValue },
+        },
+        data: { storyJson },
+      });
+    } catch (persistenceError) {
+      throw new AggregateError(
+        [error, persistenceError],
+        `${error instanceof Error ? error.message : "unknown"}; terminal-state persistence failed: ${persistenceError instanceof Error ? persistenceError.message : "unknown"}`,
+      );
+    }
+    throw error;
+  }
+  if (result.status === "story_error") {
+    throw new Error(result.error ?? "Story generation failed");
+  }
 }
 
 async function handleCover(data: CoverJobData, deps: Flow2WorkerDeps) {
   try {
-    await deps.runCover(data.orderId);
+    const result = await deps.runCover(data.orderId);
+    if (result.status === "cover_error") {
+      throw new Error(result.error ?? "Cover generation failed");
+    }
   } catch (error) {
-    await deps.db.order.updateMany({
-      where: { id: data.orderId, previewStep: "cover" },
-      data: { previewStep: "error", status: "DRAFT" },
-    }).catch(() => {});
+    try {
+      await deps.db.order.updateMany({
+        where: { id: data.orderId, previewStep: "cover" },
+        data: { previewStep: "error", status: "DRAFT" },
+      });
+    } catch (persistenceError) {
+      throw new AggregateError(
+        [error, persistenceError],
+        `${error instanceof Error ? error.message : "unknown"}; terminal-state persistence failed: ${persistenceError instanceof Error ? persistenceError.message : "unknown"}`,
+      );
+    }
     throw error;
   }
 }
@@ -70,7 +130,10 @@ async function handleFull(data: FullJobData, deps: Flow2WorkerDeps) {
     console.warn("[worker] ignoring non-flow2 fullBook payload for order", data.orderId);
     return;
   }
-  await deps.runFull(data.orderId, data.revision);
+  const result = await deps.runFull(data.orderId, data.revision);
+  if (result?.status === "interrupted") {
+    throw new Error(result.reason ?? "Full generation interrupted");
+  }
 }
 
 /**
@@ -83,6 +146,7 @@ export async function registerFlow2Handlers(boss: PgBoss, deps: Flow2WorkerDeps)
       await handleStory(job.data as StoryJobData, deps);
     } catch (err) {
       console.error("[worker] flow2 story failed:", err instanceof Error ? err.message.slice(0, 120) : err);
+      throw err;
     }
   });
   await boss.work(QUEUES.cover, async ([job]) => {
@@ -90,6 +154,7 @@ export async function registerFlow2Handlers(boss: PgBoss, deps: Flow2WorkerDeps)
       await handleCover(job.data as CoverJobData, deps);
     } catch (err) {
       console.error("[worker] flow2 cover failed:", err instanceof Error ? err.message.slice(0, 120) : err);
+      throw err;
     }
   });
   await boss.work(QUEUES.fullBook, async ([job]) => {
@@ -97,6 +162,7 @@ export async function registerFlow2Handlers(boss: PgBoss, deps: Flow2WorkerDeps)
       await handleFull(job.data as FullJobData, deps);
     } catch (err) {
       console.error("[worker] flow2 full failed:", err instanceof Error ? err.message.slice(0, 120) : err);
+      throw err;
     }
   });
 }
