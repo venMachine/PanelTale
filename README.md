@@ -49,12 +49,42 @@ PanelTale — сервис подарочных комиксов по истор
 npm install
 cp .env.example .env
 npm run db:dev
-npm run db:push
+npm run db:migrate
 npm run dev
 npm run worker
 ```
 
 `npm run db:dev` поднимает встроенный PostgreSQL на порту `54329`. Оставьте процесс базы запущенным; миграции схемы, сервер разработки и обработчик очереди `npm run worker` запускайте в отдельных терминалах. После `npm run dev` приложение доступно по адресу `http://localhost:3000`.
+
+### Миграции Prisma
+
+`npm run db:migrate` применяет миграции из `prisma/migrations` в development и позволяет создать следующую миграцию после изменения `prisma/schema.prisma`. Не используйте `prisma db push` для обычного обновления схемы: история миграций должна быть общей для всех окружений.
+
+На production и в другом уже подготовленном окружении применяйте только проверенные миграции без интерактивных вопросов:
+
+```bash
+npm run db:deploy
+# Эквивалент: npx prisma migrate deploy
+```
+
+#### Подключение существующей БД без истории Prisma
+
+Эти команды предназначены только для БД, созданной через `db:push` из схемы базового коммита `d176196`. Сначала создайте резервную копию. Затем проверьте, что схема БД в точности совпадает с baseline: команда `migrate diff` должна завершиться кодом `0` и вывести `No difference detected`. Код `2` означает расхождение — остановитесь и устраните drift, не отмечайте baseline применённым.
+
+```bash
+mkdir -p .data/migration-baseline
+git show d176196:prisma/schema.prisma > .data/migration-baseline/schema.prisma
+npx prisma migrate diff \
+  --from-url "$DATABASE_URL" \
+  --to-schema-datamodel .data/migration-baseline/schema.prisma \
+  --exit-code
+npx prisma migrate resolve --applied 20261221000000_baseline
+npm run db:deploy
+```
+
+`migrate resolve` только записывает baseline в `_prisma_migrations`; `migrate deploy` затем применяет последующие миграции. Для пустой БД baseline не отмечайте: сразу выполните `npm run db:deploy`.
+
+В репозитории хранятся только up-миграции; готовых down-миграций нет. `migrate deploy` не откатывает изменения — для отката нужна отдельно проверенная forward-миграция или восстановление из резервной копии.
 
 Перед запуском заполните необходимые значения в `.env`. Состав переменных и значения по умолчанию соответствуют `src/lib/env.ts`.
 

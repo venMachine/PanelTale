@@ -141,6 +141,7 @@ model Order {
   statusLog   OrderStatusLog[]
 
   @@index([status])
+  @@index([status, updatedAt])
   @@index([createdAt])
 }
 
@@ -233,6 +234,7 @@ model Payment {
   paidAt      DateTime?
 
   @@index([paidAt])
+  @@index([status, createdAt])
 }
 
 // Идемпотентность вебхуков
@@ -304,6 +306,8 @@ model ComicRevision {
   lastSuccessPage Int      @default(-1)
   errorReason     String?
   errorRequestId  String?
+  lockedBy        String? // идентификатор воркера, захватившего ревизию; null — свободна
+  lockedUntil     DateTime? // окончание аренды; null — активной аренды нет
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
