@@ -308,7 +308,7 @@ onBeforeUnmount(() => cleanup?.());
   background: linear-gradient(270deg, var(--scene-bg) 0%, color-mix(in srgb, var(--scene-bg) 55%, transparent) 12%, transparent 38%);
 }
 .is-cinematic .book--superhero .book__cover :deep(img) {
-  object-position: 62% 50%;
+  object-position: 50% 86%;
 }
 .is-cinematic .book--superhero .book__content {
   right: max(var(--pad-x), calc((100vw - var(--container)) / 2 + var(--pad-x)));
@@ -318,8 +318,14 @@ onBeforeUnmount(() => cleanup?.());
 .is-cinematic .book--superhero .book__tagline {
   margin-left: auto;
 }
+.is-cinematic .book--manga .book__cover :deep(img) {
+  object-position: 50% 86%;
+}
 .is-cinematic .book--fairytale .book__cover {
   inset: 0;
+}
+.is-cinematic .book--fairytale .book__cover :deep(img) {
+  object-position: 50% 68%;
 }
 .is-cinematic .book--fairytale .book__cover::before {
   background:
@@ -334,6 +340,9 @@ onBeforeUnmount(() => cleanup?.());
   max-width: 34ch;
   padding: var(--s3) var(--s4);
   background: linear-gradient(90deg, rgb(39 30 20 / 0.72) 0%, rgb(39 30 20 / 0.4) 65%, transparent 100%);
+}
+.is-cinematic .book--webtoon .book__cover :deep(img) {
+  object-position: 50% 82%;
 }
 .is-cinematic .styles__progress {
   position: absolute;

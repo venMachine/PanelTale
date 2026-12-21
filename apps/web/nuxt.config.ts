@@ -2,6 +2,16 @@
 export default defineNuxtConfig({
   compatibilityDate: "2026-12-01",
   devtools: { enabled: false },
+  devServer: { 
+    port: process.env.PORT || process.env.NUXT_PORT || 3001,
+    host: "0.0.0.0",
+  },
+  vite: {
+    server: {
+      origin: "http://localhost:3001",
+      hmr: false,
+    },
+  },
   modules: ["@nuxtjs/i18n"],
   runtimeConfig: {
     public: {
@@ -11,7 +21,7 @@ export default defineNuxtConfig({
   nitro: {
     devProxy: {
       "/api": {
-        target: "http://localhost:3100/api",
+        target: "http://localhost:3003/api",
         changeOrigin: true,
       },
     },
@@ -42,6 +52,9 @@ export default defineNuxtConfig({
     detectBrowserLanguage: { useCookie: true, cookieKey: "pt_lang", redirectOn: "root" },
   },
   app: {
+    baseURL: "/",
+    buildAssetsDir: "/_nuxt/",
+    cdnURL: process.env.NUXT_CDN_URL || "http://localhost:3001",
     head: {
       meta: [{ name: "theme-color", content: "#1C1B2E" }],
       link: [{ rel: "icon", href: "/favicon.ico" }],

@@ -264,15 +264,10 @@
   },
   "prices": {
     "title": "Prices",
-    "lead": "See the cover and first page before paying. Pay only if you like them.",
     "badge": "The main gift",
     "cta": "Create your comic",
-    "configLabel": "Book options",
-    "styleLabel": "Comic style",
-    "pagesLabel": "Number of pages",
     "pagesOption": "{count} pages",
     "selection": "Selected: {style}, {pages} pages",
-    "variable": "Price depends on the number of pages",
     "from": "from",
     "print": {
       "title": "Printed book",

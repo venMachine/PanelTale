@@ -3,7 +3,7 @@
  * packages/shared (источник — src/styles/* и src/occasions/* из этапа 0).
  */
 export type OccasionItem = { id: string; name: string; hint: string };
-export type StyleItem = { id: string; name: string; tagline: string; image: string; wizardImage: string };
+export type StyleItem = { id: string; name: string; tagline: string; image: string };
 
 export const OCCASIONS: OccasionItem[] = [
   { id: "birthday", name: "День рождения", hint: "Приключение, которое заканчивается праздником-сюрпризом" },
@@ -18,10 +18,10 @@ export const OCCASIONS: OccasionItem[] = [
 ];
 
 export const STYLES: StyleItem[] = [
-  { id: "manga", name: "Манга", tagline: "Чёрно-белая тушь, скринтон и выразительные эмоции", image: "style-manga", wizardImage: "stylecover-manga" },
-  { id: "superhero", name: "Супергерои", tagline: "Яркий цвет, плотная тень и героические ракурсы", image: "style-superhero", wizardImage: "stylecover-superhero" },
-  { id: "fairytale", name: "Детская сказка", tagline: "Мягкая акварель и тёплый свет, как в любимой книжке", image: "style-fairytale", wizardImage: "stylecover-fairytale" },
-  { id: "webtoon", name: "Вебтун", tagline: "Цветная лента и мягкий свет, как в любимом сериале", image: "style-webtoon", wizardImage: "stylecover-webtoon" },
+  { id: "manga", name: "Манга", tagline: "Чёрно-белая тушь, скринтон и выразительные эмоции", image: "style-manga" },
+  { id: "superhero", name: "Супергерои", tagline: "Яркий цвет, плотная тень и героические ракурсы", image: "style-superhero" },
+  { id: "fairytale", name: "Детская сказка", tagline: "Мягкая акварель и тёплый свет, как в любимой книжке", image: "style-fairytale" },
+  { id: "webtoon", name: "Вебтун", tagline: "Цветная лента и мягкий свет, как в любимом сериале", image: "style-webtoon" },
 ];
 
 export const WIZARD_STEPS = [

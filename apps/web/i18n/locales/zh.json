@@ -264,15 +264,10 @@
   },
   "prices": {
     "title": "价格",
-    "lead": "付款前即可查看封面和第一页，满意后再付款。",
     "badge": "主要礼物",
     "cta": "制作漫画",
-    "configLabel": "图书选项",
-    "styleLabel": "漫画风格",
-    "pagesLabel": "页数",
     "pagesOption": "{count}页",
     "selection": "已选择：{style}，{pages}页",
-    "variable": "价格取决于页数",
     "from": "起价",
     "print": {
       "title": "实体漫画书",
