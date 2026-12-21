@@ -12,6 +12,7 @@ import { createFlow2Providers } from "../src/lib/flow2/providers";
 import { createTelegramAdapter, deliverPendingAdminEvents } from "../src/lib/admin-events";
 import { env } from "../src/lib/env";
 import { reconcilePendingPayments, schedulePaymentReconciliation } from "../src/lib/flow2/webhook-handler";
+import { reconcileStaleOrders, startStaleOrderReconciliation } from "../src/lib/flow2/recovery";
 
 async function main() {
   const boss = await getBoss();
@@ -22,6 +23,10 @@ async function main() {
     runFull: runFlow2FullJob,
     createProviders: createFlow2Providers,
   });
+  const recovery = await startStaleOrderReconciliation(
+    () => reconcileStaleOrders(),
+    { onError: (error) => console.error("[worker] stale-order reconcile error:", error) },
+  );
   console.log("[worker] started, queues:", Object.values(QUEUES).join(", "));
 
   const telegram = createTelegramAdapter(env());
@@ -46,6 +51,7 @@ async function main() {
 
   const stop = async () => {
     clearInterval(deliveryTimer);
+    await recovery.stop();
     await paymentReconciliation.stop();
     await delivery;
     await boss.stop({ graceful: true });

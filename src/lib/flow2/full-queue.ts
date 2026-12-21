@@ -11,9 +11,12 @@ export type Flow2FullJobPayload = {
  * Постановка задания полной генерации flow2.
  * Единственная точка входа — webhook и другие flow2-маршруты.
  */
-export async function enqueueFlow2FullComic(data: Flow2FullJobPayload) {
+export async function enqueueFlow2FullComic(
+  data: Flow2FullJobPayload,
+  options: { singletonKey?: string } = {},
+) {
   return enqueue(QUEUES.fullBook, data, {
-    singletonKey: `full:${data.orderId}:${data.revision}:${data.mode}`,
+    singletonKey: options.singletonKey ?? `full:${data.orderId}:${data.revision}:${data.mode}`,
     retryLimit: 0,
   });
 }
