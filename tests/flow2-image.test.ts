@@ -399,7 +399,7 @@ describe("flow2 full-job: reuse cover, одна модель, без fallback", 
 
     await db.comicRevision.update({
       where: { orderId_revision: { orderId: order.id, revision: coverResult.revision } },
-      data: { status: "running" },
+      data: { status: "ready" },
     });
 
     await expect(runFlow2FullJob(order.id, coverResult.revision)).rejects.toThrow("cover_ready");

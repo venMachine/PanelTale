@@ -1,0 +1,415 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-full-job-lease-"));
+process.env.STORAGE_LOCAL_DIR = storageDir;
+process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-full-job-lease";
+
+let db: typeof import("../src/lib/db").db;
+let runFlow2StoryJob: typeof import("../src/lib/flow2").runFlow2StoryJob;
+let runFlow2CoverJob: typeof import("../src/lib/flow2").runFlow2CoverJob;
+let runFlow2FullJob: typeof import("../src/lib/flow2").runFlow2FullJob;
+let FakeFlow2StoryProvider: typeof import("../src/lib/flow2").FakeFlow2StoryProvider;
+let FakeFlow2ImageProvider: typeof import("../src/lib/flow2").FakeFlow2ImageProvider;
+
+const createdOrders: string[] = [];
+
+async function makePaidWithCover(pageCount = 2) {
+  const order = await db.order.create({
+    data: {
+      guestToken: `test-full-lease-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`,
+      status: "DRAFT",
+      locale: "ru",
+      dialogLocale: "ru",
+      occasion: "birthday",
+      styleId: "manga",
+      productKind: "DIGITAL",
+      pageCount,
+      storyAnswers: { meeting: "В кофейне", likes: "Горы" },
+      characters: {
+        create: [{
+          position: 0,
+          name: "Маша",
+          role: "Жена",
+          description: "Рыжая",
+          photoKeys: [],
+          sheetKey: null,
+        }],
+      },
+      consents: { create: [{ kind: "photo_processing", textVersion: "2026-12" }] },
+    },
+  });
+  createdOrders.push(order.id);
+
+  await runFlow2StoryJob(order.id, 1, {
+    occasion: "birthday",
+    styleId: "manga",
+    pageCount,
+    locale: "ru",
+    heroes: [{ name: "Маша", role: "Жена", description: "Рыжая" }],
+    wishes: "История о любви",
+  }, { providers: [new FakeFlow2StoryProvider("gemini-helium")] });
+  const cover = await runFlow2CoverJob(order.id, {
+    providers: [new FakeFlow2ImageProvider("gpt-image-2.6-sunburst")],
+  });
+  await db.order.update({ where: { id: order.id }, data: { status: "PAID" } });
+  return { order, revision: cover.revision };
+}
+
+beforeAll(async () => {
+  ({ db } = await import("../src/lib/db"));
+  const flow2 = await import("../src/lib/flow2");
+  runFlow2StoryJob = flow2.runFlow2StoryJob;
+  runFlow2CoverJob = flow2.runFlow2CoverJob;
+  runFlow2FullJob = flow2.runFlow2FullJob;
+  FakeFlow2StoryProvider = flow2.FakeFlow2StoryProvider;
+  FakeFlow2ImageProvider = flow2.FakeFlow2ImageProvider;
+});
+
+afterAll(async () => {
+  for (const id of createdOrders) {
+    await db.adminEvent.deleteMany({ where: { orderId: id } }).catch(() => {});
+    await db.generation.deleteMany({ where: { orderId: id } }).catch(() => {});
+    await db.comicRevision.deleteMany({ where: { orderId: id } }).catch(() => {});
+    await db.page.deleteMany({ where: { orderId: id } }).catch(() => {});
+    await db.order.delete({ where: { id } }).catch(() => {});
+  }
+  await db.$disconnect();
+  rmSync(storageDir, { recursive: true, force: true });
+});
+
+describe("T-05 full-generation lease", () => {
+  it("allows only one provider-call set during a truly concurrent invocation", async () => {
+    const { order, revision } = await makePaidWithCover(2);
+    const firstProvider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const secondProvider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const originalGenerate = firstProvider.generate.bind(firstProvider);
+    let signalFirstCall!: () => void;
+    let releaseFirstCall!: () => void;
+    const firstCallEntered = new Promise<void>((resolve) => { signalFirstCall = resolve; });
+    const firstCallGate = new Promise<void>((resolve) => { releaseFirstCall = resolve; });
+    firstProvider.generate = async (input) => {
+      if (input.pageNumber === 1) {
+        signalFirstCall();
+        await firstCallGate;
+      }
+      return originalGenerate(input);
+    };
+
+    const firstRun = runFlow2FullJob(order.id, revision, { provider: firstProvider });
+    await firstCallEntered;
+    let secondResult: Awaited<ReturnType<typeof runFlow2FullJob>>;
+    try {
+      secondResult = await runFlow2FullJob(order.id, revision, { provider: secondProvider });
+    } finally {
+      releaseFirstCall();
+    }
+    const firstResult = await firstRun;
+
+    expect(firstResult.status).toBe("ready");
+    expect(secondResult.status).toBe("already_running");
+    expect(firstProvider.calls).toBe(2);
+    expect(secondProvider.calls).toBe(0);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
+    })).toBe(2);
+    expect(await db.page.count({ where: { orderId: order.id } })).toBe(3);
+  });
+
+  it("clears the lease after successful completion", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+
+    const result = await runFlow2FullJob(order.id, revision, { provider });
+
+    expect(result.status).toBe("ready");
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("ready");
+    expect(storedRevision.lockedBy).toBeNull();
+    expect(storedRevision.lockedUntil).toBeNull();
+  });
+
+  it("clears the lease after interrupted completion", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst", { failMode: "error" });
+
+    const result = await runFlow2FullJob(order.id, revision, { provider });
+
+    expect(result.status).toBe("interrupted");
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("interrupted");
+    expect(storedRevision.lockedBy).toBeNull();
+    expect(storedRevision.lockedUntil).toBeNull();
+  });
+
+  it("clears a claimed lease when post-claim provider setup fails and allows retry", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const previousGenerationProvider = process.env.GENERATION_PROVIDER;
+    const previousLive = process.env.AITUNNEL_LIVE;
+    process.env.GENERATION_PROVIDER = "aitunnel";
+    process.env.AITUNNEL_LIVE = "0";
+
+    let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
+    try {
+      result = await runFlow2FullJob(order.id, revision);
+    } finally {
+      if (previousGenerationProvider === undefined) delete process.env.GENERATION_PROVIDER;
+      else process.env.GENERATION_PROVIDER = previousGenerationProvider;
+      if (previousLive === undefined) delete process.env.AITUNNEL_LIVE;
+      else process.env.AITUNNEL_LIVE = previousLive;
+    }
+
+    expect(result.status).toBe("interrupted");
+    expect(result.reason).toContain("AITUNNEL_LIVE");
+    const interruptedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(interruptedRevision.status).toBe("interrupted");
+    expect(interruptedRevision.lockedBy).toBeNull();
+    expect(interruptedRevision.lockedUntil).toBeNull();
+
+    const retryProvider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const retry = await runFlow2FullJob(order.id, revision, { provider: retryProvider });
+    expect(retry.status).toBe("ready");
+    expect(retryProvider.calls).toBe(1);
+  });
+
+  it("claims an expired running lease and resumes at the first missing page", async () => {
+    const { order, revision } = await makePaidWithCover(3);
+    const interruptedProvider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const originalGenerate = interruptedProvider.generate.bind(interruptedProvider);
+    interruptedProvider.generate = async (input) => {
+      if (input.pageNumber === 2) {
+        await originalGenerate(input);
+        throw new Error("stop after page 1");
+      }
+      return originalGenerate(input);
+    };
+    const interrupted = await runFlow2FullJob(order.id, revision, { provider: interruptedProvider });
+    expect(interrupted.status).toBe("interrupted");
+    expect(interruptedProvider.calls).toBe(2);
+
+    await db.comicRevision.update({
+      where: { orderId_revision: { orderId: order.id, revision } },
+      data: {
+        status: "running",
+        lockedBy: "stale-owner",
+        lockedUntil: new Date("2020-01-01T00:00:00.000Z"),
+      },
+    });
+    const replacementProvider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const replacement = await runFlow2FullJob(order.id, revision, { provider: replacementProvider });
+
+    expect(replacement.status).toBe("ready");
+    expect(replacementProvider.calls).toBe(2);
+    expect(replacementProvider.inputs.map((input) => input.pageNumber)).toEqual([2, 3]);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
+    })).toBe(3);
+    expect(await db.page.count({ where: { orderId: order.id } })).toBe(4);
+  });
+
+  it("refreshes the lease before every image-provider call", async () => {
+    const { order, revision } = await makePaidWithCover(2);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const originalGenerate = provider.generate.bind(provider);
+    const observedLeaseExpirations: number[] = [];
+    provider.generate = async (input) => {
+      const current = await db.comicRevision.findUniqueOrThrow({
+        where: { orderId_revision: { orderId: order.id, revision } },
+      });
+      observedLeaseExpirations.push(current.lockedUntil?.getTime() ?? 0);
+      return originalGenerate(input);
+    };
+
+    const result = await runFlow2FullJob(order.id, revision, { provider });
+
+    expect(result.status).toBe("ready");
+    expect(provider.calls).toBe(2);
+    expect(observedLeaseExpirations).toHaveLength(2);
+    expect(observedLeaseExpirations[0]).toBeGreaterThan(Date.now());
+    expect(observedLeaseExpirations[1]!).toBeGreaterThan(observedLeaseExpirations[0]!);
+  });
+
+  it("stops before a paid call when the lease is no longer valid", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+
+    const result = await runFlow2FullJob(order.id, revision, { provider, leaseTtlMs: -1 });
+
+    expect(result.status).toBe("interrupted");
+    expect(result.reason).toContain("lease");
+    expect(provider.calls).toBe(0);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL" },
+    })).toBe(0);
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.lockedBy).toBeNull();
+    expect(storedRevision.lockedUntil).toBeNull();
+  });
+
+  it("skips a page that appears before a retry provider call", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    let reviewCalls = 0;
+    const vlmReviewer = {
+      review: async () => {
+        reviewCalls += 1;
+        if (reviewCalls === 1) {
+          await db.$transaction([
+            db.page.create({
+              data: {
+                orderId: order.id,
+                number: 1,
+                layoutId: "flow2",
+                locked: false,
+                renderKey: `orders/${order.id}/full/r${revision}/page-1.png`,
+              },
+            }),
+            db.generation.create({
+              data: {
+                orderId: order.id,
+                kind: "PANEL",
+                model: provider.modelId,
+                status: "SUCCEEDED",
+                finishedAt: new Date(),
+                requestMeta: { revision, pageNumber: 1, requestId: "concurrent-page" },
+              },
+            }),
+          ]);
+        }
+        return {
+          result: { pass: reviewCalls > 1, issues: reviewCalls === 1 ? ["retry"] : [], reason: "" },
+          requestId: `review-${reviewCalls}`,
+          costRub: null,
+        };
+      },
+    };
+
+    const result = await runFlow2FullJob(order.id, revision, { provider, vlmReviewer });
+
+    expect(result.status).toBe("ready");
+    expect(provider.calls).toBe(1);
+    expect(reviewCalls).toBe(1);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
+    })).toBe(1);
+    expect(await db.page.count({ where: { orderId: order.id } })).toBe(2);
+  });
+
+  it("does not let a failed old owner clear a replacement lease", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const originalGenerate = provider.generate.bind(provider);
+    let signalProviderCall!: () => void;
+    let releaseProviderCall!: () => void;
+    const providerCallEntered = new Promise<void>((resolve) => { signalProviderCall = resolve; });
+    const providerCallGate = new Promise<void>((resolve) => { releaseProviderCall = resolve; });
+    provider.generate = async (input) => {
+      await originalGenerate(input);
+      signalProviderCall();
+      await providerCallGate;
+      throw new Error("old owner failed");
+    };
+
+    const oldRun = runFlow2FullJob(order.id, revision, { provider });
+    await providerCallEntered;
+    const replacementExpiry = new Date(Date.now() + 60_000);
+    await db.comicRevision.update({
+      where: { orderId_revision: { orderId: order.id, revision } },
+      data: { status: "running", lockedBy: "replacement-owner", lockedUntil: replacementExpiry },
+    });
+    releaseProviderCall();
+    const result = await oldRun;
+
+    expect(result.status).toBe("interrupted");
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("running");
+    expect(storedRevision.lockedBy).toBe("replacement-owner");
+    expect(storedRevision.lockedUntil).toEqual(replacementExpiry);
+    expect(await db.generation.count({ where: { orderId: order.id, kind: "PANEL" } })).toBe(0);
+  });
+
+  it("rejects ready completion when the lease expires during PDF finalization", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const { keys, storage } = await import("../src/lib/storage");
+    const store = storage();
+    const originalGet = store.get.bind(store);
+    const pdfKey = keys.pdf(order.id, "digital");
+    const getSpy = vi.spyOn(store, "get").mockImplementation(async (key) => {
+      const value = await originalGet(key);
+      if (key === pdfKey) {
+        await db.comicRevision.update({
+          where: { orderId_revision: { orderId: order.id, revision } },
+          data: { lockedUntil: new Date(Date.now() - 1_000) },
+        });
+      }
+      return value;
+    });
+
+    let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
+    try {
+      result = await runFlow2FullJob(order.id, revision, { provider });
+    } finally {
+      getSpy.mockRestore();
+    }
+
+    expect(result.status).toBe("interrupted");
+    expect(result.reason).toContain("lease");
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("interrupted");
+    expect(storedRevision.lockedBy).toBeNull();
+    expect(storedRevision.lockedUntil).toBeNull();
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
+  });
+
+  it("does not let a successful old owner finish with a replacement lease", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const originalGenerate = provider.generate.bind(provider);
+    let signalProviderCall!: () => void;
+    let releaseProviderCall!: () => void;
+    const providerCallEntered = new Promise<void>((resolve) => { signalProviderCall = resolve; });
+    const providerCallGate = new Promise<void>((resolve) => { releaseProviderCall = resolve; });
+    provider.generate = async (input) => {
+      const artifact = await originalGenerate(input);
+      signalProviderCall();
+      await providerCallGate;
+      return artifact;
+    };
+
+    const oldRun = runFlow2FullJob(order.id, revision, { provider });
+    await providerCallEntered;
+    const replacementExpiry = new Date(Date.now() + 60_000);
+    await db.comicRevision.update({
+      where: { orderId_revision: { orderId: order.id, revision } },
+      data: { status: "running", lockedBy: "replacement-owner", lockedUntil: replacementExpiry },
+    });
+    releaseProviderCall();
+    const result = await oldRun;
+
+    expect(result.status).toBe("interrupted");
+    expect(result.reason).toContain("lease");
+    const storedRevision = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(storedRevision.status).toBe("running");
+    expect(storedRevision.lockedBy).toBe("replacement-owner");
+    expect(storedRevision.lockedUntil).toEqual(replacementExpiry);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
+    expect(await db.generation.count({ where: { orderId: order.id, kind: "PANEL" } })).toBe(0);
+  });
+});
