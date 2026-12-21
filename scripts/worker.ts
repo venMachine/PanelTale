@@ -11,6 +11,7 @@ import { runFlow2FullJob } from "../src/lib/flow2/full-job";
 import { createFlow2Providers } from "../src/lib/flow2/providers";
 import { createTelegramAdapter, deliverPendingAdminEvents } from "../src/lib/admin-events";
 import { env } from "../src/lib/env";
+import { reconcilePendingPayments, schedulePaymentReconciliation } from "../src/lib/flow2/webhook-handler";
 
 async function main() {
   const boss = await getBoss();
@@ -37,9 +38,15 @@ async function main() {
   };
   deliverAdminEvents();
   const deliveryTimer = setInterval(deliverAdminEvents, 15_000);
+  const paymentReconciliation = schedulePaymentReconciliation(
+    () => reconcilePendingPayments({
+      onError: (externalId, error) => console.error(`[worker] payment reconcile failed for ${externalId}`, error),
+    }),
+  );
 
   const stop = async () => {
     clearInterval(deliveryTimer);
+    await paymentReconciliation.stop();
     await delivery;
     await boss.stop({ graceful: true });
     process.exit(0);

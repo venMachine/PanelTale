@@ -52,6 +52,30 @@ export async function handleCheckout(req: Request, ctx: Ctx, deps?: Partial<Chec
     const order = await d.requireDraft(orderId, req);
 
     if (order.userId !== user.id) return json({ error: "not found" }, 404, cors);
+
+    if (order.status === "PAYMENT_PENDING") {
+      const existing = await d.db.payment.findFirst({
+        where: { orderId, status: "PENDING" },
+        orderBy: { createdAt: "desc" },
+      });
+      if (existing) {
+        let providerPayment;
+        try {
+          providerPayment = await d.paymentProvider.getPayment(existing.externalId);
+        } catch {
+          return json({ error: "payment status lookup failed" }, 502, cors);
+        }
+        if (providerPayment.status === "pending") {
+          const raw = existing.raw as { confirmationUrl?: unknown } | null;
+          if (typeof raw?.confirmationUrl === "string" && raw.confirmationUrl) {
+            return json({ paymentId: existing.id, confirmationUrl: raw.confirmationUrl }, 200, cors);
+          }
+          return json({ error: "payment confirmation URL unavailable" }, 409, cors);
+        }
+        return json({ error: "payment requires reconciliation" }, 409, cors);
+      }
+    }
+
     if (order.status !== "PREVIEW_READY") return json({ error: "order not ready for checkout" }, 409, cors);
 
     const sj = order.storyJson as { flowVersion?: number; status?: string } | null;
@@ -106,7 +130,10 @@ export async function handleCheckout(req: Request, ctx: Ctx, deps?: Partial<Chec
         orderId,
         paymentAttemptId: payment.id,
       });
-      await d.db.payment.update({ where: { id: payment.id }, data: { externalId } });
+      await d.db.payment.update({
+        where: { id: payment.id },
+        data: { externalId, raw: { confirmationUrl } },
+      });
       return json({ paymentId: payment.id, confirmationUrl }, 200, cors);
     } catch {
       await d.db.$transaction([

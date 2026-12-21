@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-flow2-payment-"));
 process.env.STORAGE_LOCAL_DIR = storageDir;
@@ -12,6 +12,8 @@ process.env.APP_URL = process.env.APP_URL || "http://localhost:3000";
 let db: typeof import("../src/lib/db").db;
 let handleCheckout: typeof import("../src/lib/flow2/checkout-handler").handleCheckout;
 let handleWebhook: typeof import("../src/lib/flow2/webhook-handler").handleWebhook;
+let reconcilePendingPayments: typeof import("../src/lib/flow2/webhook-handler").reconcilePendingPayments;
+let schedulePaymentReconciliation: typeof import("../src/lib/flow2/webhook-handler").schedulePaymentReconciliation;
 let FakeYooKassaProvider: typeof import("../src/lib/flow2/yookassa").FakeYooKassaProvider;
 let requireUserFn: typeof import("../src/lib/auth").requireUser;
 let requireDraftFn: typeof import("../src/lib/draft").requireDraft;
@@ -140,10 +142,32 @@ async function insertFullJob(orderId: string, revision: number, state: "created"
   createdFullJobIds.push(job!.id);
 }
 
+async function makeCheckoutPayment(testId: string, options: { stale?: boolean } = {}) {
+  const user = await createUser(`t02-${testId}-${Date.now()}@example.com`);
+  const order = await makeOrder({ userId: user.id });
+  const provider = new FakeYooKassaProvider();
+  const checkout = await handleCheckout(
+    req("/api/orders/checkout", "POST"),
+    { params: Promise.resolve({ id: order.id }) },
+    { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+  );
+  expect(checkout.status).toBe(200);
+  const { paymentId } = (await checkout.json()) as { paymentId: string };
+  createdPayments.push(paymentId);
+  if (options.stale) {
+    await db.payment.update({
+      where: { id: paymentId },
+      data: { createdAt: new Date(Date.now() - 16 * 60_000) },
+    });
+  }
+  const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+  return { user, order, provider, payment };
+}
+
 beforeAll(async () => {
   ({ db } = await import("../src/lib/db"));
   ({ handleCheckout } = await import("../src/lib/flow2/checkout-handler"));
-  ({ handleWebhook } = await import("../src/lib/flow2/webhook-handler"));
+  ({ handleWebhook, reconcilePendingPayments, schedulePaymentReconciliation } = await import("../src/lib/flow2/webhook-handler"));
   ({ FakeYooKassaProvider } = await import("../src/lib/flow2/yookassa"));
   ({ requireUser: requireUserFn } = await import("../src/lib/auth"));
   ({ requireDraft: requireDraftFn } = await import("../src/lib/draft"));
@@ -157,7 +181,17 @@ afterAll(async () => {
     ? (await db.payment.findMany({ where: { id: { in: createdPayments } }, select: { externalId: true } })).map((row) => row.externalId)
     : [];
   await db.webhookEvent.deleteMany({
-    where: { id: { in: [...createdEventIds, ...externalIds].map((id) => `yookassa:${id}`) } },
+    where: {
+      id: {
+        in: [...createdEventIds, ...externalIds].flatMap((id) => [
+          `yookassa:${id}`,
+          `yookassa:${id}:succeeded`,
+          `yookassa:${id}:canceled`,
+          `yookassa:${id}:waiting_for_capture`,
+          `yookassa:${id}:provider_status_from_future`,
+        ]),
+      },
+    },
   });
   for (const id of createdPayments) await db.payment.delete({ where: { id } }).catch(() => {});
   for (const id of createdRevisionIds) await db.comicRevision.delete({ where: { id } }).catch(() => {});
@@ -201,7 +235,7 @@ describe("checkout", () => {
     expect(updatedOrder.status).toBe("PAYMENT_PENDING");
   });
 
-  it("два checkout → один pending (второй — 409)", async () => {
+  it("T-02 повторный checkout возвращает confirmationUrl живого pending без нового платежа", async () => {
     const user = await createUser(`checkout-two-${Date.now()}@example.com`);
     const order = await makeOrder({ userId: user.id });
     const provider = new FakeYooKassaProvider();
@@ -214,7 +248,7 @@ describe("checkout", () => {
 
     const first = await handleCheckout(req("/api/orders/checkout", "POST"), { params: Promise.resolve({ id: order.id }) }, deps);
     expect(first.status).toBe(200);
-    const firstBody = await first.json() as { paymentId: string };
+    const firstBody = await first.json() as { paymentId: string; confirmationUrl: string };
     createdPayments.push(firstBody.paymentId);
 
     const orderAfterFirst = await db.order.findUniqueOrThrow({ where: { id: order.id } });
@@ -223,11 +257,54 @@ describe("checkout", () => {
       { params: Promise.resolve({ id: order.id }) },
       { ...deps, requireDraft: fakeRequireDraft(orderAfterFirst) },
     );
-    expect(second.status).toBe(409);
+    expect(second.status).toBe(200);
+    const secondBody = await second.json() as { paymentId: string; confirmationUrl: string };
+    expect(secondBody).toEqual(firstBody);
+    expect(provider.createCalls).toBe(1);
 
     const payments = await db.payment.findMany({ where: { orderId: order.id } });
     const pending = payments.filter((p) => p.status === "PENDING");
     expect(pending).toHaveLength(1);
+    expect(pending[0]!.raw).toMatchObject({ confirmationUrl: firstBody.confirmationUrl });
+  });
+
+  it("T-02 checkout после отмены создаёт новую попытку без fulfilment старой", async () => {
+    const user = await createUser(`checkout-retry-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    let fulfilmentCalls = 0;
+    const fulfilment = async () => { fulfilmentCalls++; };
+
+    const first = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+    );
+    const firstBody = await first.json() as { paymentId: string; confirmationUrl: string };
+    createdPayments.push(firstBody.paymentId);
+    const firstPayment = await db.payment.findUniqueOrThrow({ where: { id: firstBody.paymentId } });
+    provider.payments.get(firstPayment.externalId)!.status = "canceled";
+    const canceled = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.canceled", object: { id: firstPayment.externalId },
+    }), { db, paymentProvider: provider, fulfilment });
+    expect(canceled.status).toBe(200);
+
+    const canceledOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    const retry = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(canceledOrder) },
+    );
+    expect(retry.status).toBe(200);
+    const retryBody = await retry.json() as { paymentId: string; confirmationUrl: string };
+    createdPayments.push(retryBody.paymentId);
+    expect(retryBody.paymentId).not.toBe(firstBody.paymentId);
+    expect(retryBody.confirmationUrl).not.toBe(firstBody.confirmationUrl);
+    expect(provider.createCalls).toBe(2);
+    expect(fulfilmentCalls).toBe(0);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: firstBody.paymentId } })).status).toBe("CANCELED");
+    expect((await db.payment.findUniqueOrThrow({ where: { id: retryBody.paymentId } })).status).toBe("PENDING");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAYMENT_PENDING");
   });
 
   it("ошибка создания платежа → revert PREVIEW_READY и payment CANCELED", async () => {
@@ -398,6 +475,92 @@ describe("webhook", () => {
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
   });
 
+  it("T-02 payment.canceled marks the attempt canceled and returns the order to checkout", async () => {
+    const user = await createUser(`wh-cancel-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    const checkoutRes = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+    );
+    const { paymentId } = (await checkoutRes.json()) as { paymentId: string };
+    createdPayments.push(paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    provider.payments.get(payment.externalId)!.status = "canceled";
+    let fulfilmentCalls = 0;
+
+    const response = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.canceled", object: { id: payment.externalId },
+    }), { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } });
+
+    expect(response.status).toBe(200);
+    expect(fulfilmentCalls).toBe(0);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe("CANCELED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PREVIEW_READY");
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:canceled` } })).toHaveLength(1);
+  });
+
+  it("T-02 late success after cancellation wins and fulfils exactly once", async () => {
+    const user = await createUser(`wh-late-success-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    const checkoutRes = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+    );
+    const { paymentId } = (await checkoutRes.json()) as { paymentId: string };
+    createdPayments.push(paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    let fulfilmentCalls = 0;
+    const deps = { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } };
+
+    provider.payments.get(payment.externalId)!.status = "canceled";
+    const canceled = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.canceled", object: { id: payment.externalId },
+    }), deps);
+    expect(canceled.status).toBe(200);
+
+    provider.simulateSuccess(payment.externalId);
+    const succeededBody = { event: "payment.succeeded", object: { id: payment.externalId } };
+    const firstSuccess = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", succeededBody), deps);
+    const repeatedSuccess = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", succeededBody), deps);
+
+    expect(firstSuccess.status).toBe(200);
+    expect(repeatedSuccess.status).toBe(200);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe("SUCCEEDED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:canceled` } })).toHaveLength(1);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(1);
+  });
+
+  it.each(["waiting_for_capture", "provider_status_from_future"] as const)(
+    "T-02 webhook rejects unsupported provider status %s without any state changes",
+    async (providerStatus) => {
+      const { order, provider, payment } = await makeCheckoutPayment(`wh-unsupported-${providerStatus}`);
+      (provider.payments.get(payment.externalId)! as { status: string }).status = providerStatus;
+      let fulfilmentCalls = 0;
+
+      const response = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+        event: "payment.waiting_for_capture", object: { id: payment.externalId },
+      }), { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } });
+
+      expect(response.status).toBe(400);
+      expect(fulfilmentCalls).toBe(0);
+      const storedPayment = await db.payment.findUniqueOrThrow({ where: { id: payment.id } });
+      expect(storedPayment.status).toBe("PENDING");
+      expect(storedPayment.paidAt).toBeNull();
+      const storedOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(storedOrder.status).toBe("PAYMENT_PENDING");
+      expect(storedOrder.paidAt).toBeNull();
+      expect(await db.webhookEvent.findMany({
+        where: { id: { startsWith: `yookassa:${payment.externalId}` } },
+      })).toHaveLength(0);
+    },
+  );
+
   it("webhook отклоняет небезопасный payment id до запроса провайдера", async () => {
     const provider = new FakeYooKassaProvider();
     const res = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
@@ -471,7 +634,7 @@ describe("webhook", () => {
     }), deps);
     expect(first.status).toBe(200);
     await db.order.update({ where: { id: order.id }, data: { status: "READY" } });
-    await db.webhookEvent.delete({ where: { id: `yookassa:${payment.externalId}` } });
+    await db.webhookEvent.delete({ where: { id: `yookassa:${payment.externalId}:succeeded` } });
 
     const second = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
       event: "payment.succeeded", event_id: secondEventId, object: { id: payment.externalId },
@@ -480,7 +643,7 @@ describe("webhook", () => {
     expect(second.status).toBe(200);
     expect(fulfilmentCalls).toBe(1);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("READY");
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(1);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(1);
   });
 
   it("T-01 post-claim job query failure returns 500 and permits a retry", async () => {
@@ -504,14 +667,14 @@ describe("webhook", () => {
     const failed = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
     expect(failed.status).toBe(500);
     expect(fulfilmentCalls).toBe(0);
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
 
     failQuery = false;
     const retried = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
     expect(retried.status).toBe(500);
     expect(fulfilmentCalls).toBe(1);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
   });
 
   it("T-01 live-job claim release allows a later GENERATING retry", async () => {
@@ -532,7 +695,7 @@ describe("webhook", () => {
     const observed = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
     expect(observed.status).toBe(200);
     expect(fulfilmentCalls).toBe(0);
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
 
     hasLiveJob = false;
     await db.order.update({ where: { id: order.id }, data: { status: "GENERATING" } });
@@ -540,7 +703,7 @@ describe("webhook", () => {
     expect(retried.status).toBe(500);
     expect(fulfilmentCalls).toBe(1);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
   });
 
   it.each([
@@ -562,7 +725,7 @@ describe("webhook", () => {
 
     expect(response.status).toBe(200);
     expect(fulfilmentCalls).toBe(0);
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
   });
 
   it("T-01 stale running revision retry is attempted and remains non-acknowledged", async () => {
@@ -604,12 +767,12 @@ describe("webhook", () => {
     const second = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
     expect(second.status).toBe(500);
     expect(fulfilmentCalls).toBe(2);
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
 
     const third = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
     expect(third.status).toBe(500);
     expect(fulfilmentCalls).toBe(3);
-    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } })).toHaveLength(0);
   });
 
   it("параллельные webhook: оба 200, WebhookEvent создан один раз", async () => {
@@ -654,7 +817,7 @@ describe("webhook", () => {
     expect(r2.status).toBe(200);
     expect(fulfilmentCalls).toBe(1);
 
-    const events = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } });
+    const events = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } });
     expect(events).toHaveLength(1);
   });
 
@@ -806,7 +969,7 @@ describe("webhook", () => {
     const paidOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(paidOrder.status).toBe("PAID");
 
-    const eventsBefore = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } });
+    const eventsBefore = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } });
     expect(eventsBefore).toHaveLength(0);
 
     shouldFail = false;
@@ -816,8 +979,191 @@ describe("webhook", () => {
     );
     expect(second.status).toBe(200);
 
-    const eventsAfter = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } });
+    const eventsAfter = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}:succeeded` } });
     expect(eventsAfter).toHaveLength(1);
+  });
+});
+
+describe("T-02 payment reconciliation", () => {
+  it("cancels a stale provider-canceled attempt and returns the order to checkout", async () => {
+    const { order, provider, payment } = await makeCheckoutPayment("reconcile-cancel", { stale: true });
+    provider.payments.get(payment.externalId)!.status = "canceled";
+    let fulfilmentCalls = 0;
+    expect(reconcilePendingPayments).toBeTypeOf("function");
+
+    const result = await reconcilePendingPayments({
+      db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; },
+    });
+
+    expect(result).toMatchObject({ checked: 1, canceled: 1 });
+    expect(fulfilmentCalls).toBe(0);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe("CANCELED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PREVIEW_READY");
+  });
+
+  it("uses the success fulfilment path for a stale succeeded payment without a duplicate webhook fulfilment", async () => {
+    const { order, provider, payment } = await makeCheckoutPayment("reconcile-success", { stale: true });
+    provider.simulateSuccess(payment.externalId);
+    let fulfilmentCalls = 0;
+    const deps = { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } };
+    expect(reconcilePendingPayments).toBeTypeOf("function");
+
+    const result = await reconcilePendingPayments(deps);
+    const duplicate = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.succeeded", object: { id: payment.externalId },
+    }), deps);
+
+    expect(result).toMatchObject({ checked: 1, succeeded: 1 });
+    expect(duplicate.status).toBe(200);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe("SUCCEEDED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
+  });
+
+  it("does not query or change a fresh pending payment", async () => {
+    const { order, provider, payment } = await makeCheckoutPayment("reconcile-fresh");
+    const getPayment = vi.spyOn(provider, "getPayment");
+    expect(reconcilePendingPayments).toBeTypeOf("function");
+
+    const result = await reconcilePendingPayments({
+      db, paymentProvider: provider, fulfilment: async () => { throw new Error("must not fulfil"); },
+    });
+
+    expect(result).toMatchObject({ checked: 0 });
+    expect(getPayment).not.toHaveBeenCalled();
+    expect((await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe("PENDING");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAYMENT_PENDING");
+  });
+
+  it("leaves a stale provider-pending payment unchanged", async () => {
+    const { order, provider, payment } = await makeCheckoutPayment("reconcile-pending", { stale: true });
+    const getPayment = vi.spyOn(provider, "getPayment");
+    expect(reconcilePendingPayments).toBeTypeOf("function");
+
+    const result = await reconcilePendingPayments({
+      db, paymentProvider: provider, fulfilment: async () => { throw new Error("must not fulfil"); },
+    });
+
+    expect(result).toMatchObject({ checked: 1, pending: 1 });
+    expect(getPayment).toHaveBeenCalledWith(payment.externalId);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe("PENDING");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAYMENT_PENDING");
+  });
+
+  it.each(["waiting_for_capture", "provider_status_from_future"] as const)(
+    "T-02 reconcile fails unsupported provider status %s without claims or state changes",
+    async (providerStatus) => {
+      const { order, provider, payment } = await makeCheckoutPayment(
+        `reconcile-unsupported-${providerStatus}`,
+        { stale: true },
+      );
+      (provider.payments.get(payment.externalId)! as { status: string }).status = providerStatus;
+      const staleAt = new Date("2020-01-01T00:00:00.000Z");
+      await db.payment.update({ where: { id: payment.id }, data: { createdAt: staleAt } });
+      let fulfilmentCalls = 0;
+      const errors: Array<{ externalId: string; error: unknown }> = [];
+
+      const result = await reconcilePendingPayments({
+        db,
+        paymentProvider: provider,
+        now: () => new Date(staleAt.getTime() + 16 * 60_000),
+        fulfilment: async () => { fulfilmentCalls++; },
+        onError: (externalId, error) => { errors.push({ externalId, error }); },
+      });
+
+      expect(result).toEqual({ checked: 1, succeeded: 0, canceled: 0, pending: 0, failed: 1 });
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.externalId).toBe(payment.externalId);
+      expect(fulfilmentCalls).toBe(0);
+      const storedPayment = await db.payment.findUniqueOrThrow({ where: { id: payment.id } });
+      expect(storedPayment.status).toBe("PENDING");
+      expect(storedPayment.paidAt).toBeNull();
+      const storedOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(storedOrder.status).toBe("PAYMENT_PENDING");
+      expect(storedOrder.paidAt).toBeNull();
+      expect(await db.webhookEvent.findMany({
+        where: { id: { startsWith: `yookassa:${payment.externalId}` } },
+      })).toHaveLength(0);
+      await db.payment.update({ where: { id: payment.id }, data: { createdAt: new Date() } });
+    },
+  );
+
+  it("races reconcile with webhook without duplicate fulfilment", async () => {
+    const { order, provider, payment } = await makeCheckoutPayment("reconcile-race", { stale: true });
+    provider.simulateSuccess(payment.externalId);
+    let fulfilmentCalls = 0;
+    const deps = { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } };
+    expect(reconcilePendingPayments).toBeTypeOf("function");
+
+    const [result, webhook] = await Promise.all([
+      reconcilePendingPayments(deps),
+      handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+        event: "payment.succeeded", object: { id: payment.externalId },
+      }), deps),
+    ]);
+
+    expect(result).toMatchObject({ succeeded: 1 });
+    expect(webhook.status).toBe(200);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe("SUCCEEDED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
+  });
+});
+
+describe("T-02 payment reconciliation scheduler", () => {
+  it("runs every 60 seconds and skips ticks while a previous run is active", async () => {
+    expect(schedulePaymentReconciliation).toBeTypeOf("function");
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      let release!: () => void;
+      const scheduler = schedulePaymentReconciliation(() => {
+        calls++;
+        return new Promise<void>((resolve) => { release = resolve; });
+      });
+
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(calls).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toBe(1);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(calls).toBe(1);
+
+      const stopping = scheduler.stop();
+      release();
+      await stopping;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clearInterval on stop prevents later ticks and waits for the active run", async () => {
+    expect(schedulePaymentReconciliation).toBeTypeOf("function");
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      let release!: () => void;
+      const scheduler = schedulePaymentReconciliation(() => {
+        calls++;
+        return new Promise<void>((resolve) => { release = resolve; });
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls).toBe(1);
+
+      let stopped = false;
+      const stopping = scheduler.stop().then(() => { stopped = true; });
+      await Promise.resolve();
+      expect(stopped).toBe(false);
+      release();
+      await stopping;
+      expect(stopped).toBe(true);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(calls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

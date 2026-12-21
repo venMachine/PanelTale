@@ -11,6 +11,15 @@ export interface WebhookDeps {
   hasActiveFullJob: (orderId: string, revision: number) => Promise<boolean>;
 }
 
+export const PAYMENT_RECONCILE_AGE_MS = 15 * 60_000;
+
+export class PaymentProcessingError extends Error {
+  constructor(message: string, public readonly statusCode: number) {
+    super(message);
+    this.name = "PaymentProcessingError";
+  }
+}
+
 async function defaultHasActiveFullJob(orderId: string, revision: number): Promise<boolean> {
   const jobs = await defaultDb.$queryRaw<Array<{ id: string }>>`
     SELECT id
@@ -44,42 +53,60 @@ function defaultDeps(): WebhookDeps {
   };
 }
 
-export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): Promise<Response> {
+/** Shared provider-status transition used by both webhook delivery and reconciliation. */
+export async function processProviderPayment(
+  externalId: string,
+  deps?: Partial<WebhookDeps>,
+): Promise<{ status: "pending" | "succeeded" | "canceled" }> {
   const d: WebhookDeps = { ...defaultDeps(), ...deps };
-
-  let body: { event?: string; event_id?: string; object?: { id?: string } };
-  try {
-    body = await req.json() as typeof body;
-  } catch {
-    return json({ error: "invalid json" }, 400);
-  }
-
-  const externalId = body?.object?.id;
-  if (!isValidYooKassaPaymentId(externalId)) return json({ error: "invalid payment id" }, 400);
 
   let providerPayment;
   try {
     providerPayment = await d.paymentProvider.getPayment(externalId);
   } catch {
-    return json({ error: "provider lookup failed" }, 500);
+    throw new PaymentProcessingError("provider lookup failed", 500);
   }
 
-  if (providerPayment.status !== "succeeded") return json({ error: "payment not succeeded" }, 400);
-  if (providerPayment.currency !== "RUB") return json({ error: "currency mismatch" }, 400);
+  if (providerPayment.status === "pending") return { status: "pending" };
+  if (providerPayment.status !== "succeeded" && providerPayment.status !== "canceled") {
+    throw new PaymentProcessingError("unsupported payment status", 400);
+  }
+  if (providerPayment.currency !== "RUB") throw new PaymentProcessingError("currency mismatch", 400);
 
   const payment = await d.db.payment.findUnique({ where: { externalId } });
-  if (!payment) return json({ error: "payment not found" }, 404);
-  if (providerPayment.amountMinor !== payment.amountMinor) return json({ error: "amount mismatch" }, 400);
+  if (!payment) throw new PaymentProcessingError("payment not found", 404);
+  if (providerPayment.amountMinor !== payment.amountMinor) throw new PaymentProcessingError("amount mismatch", 400);
   if (!providerPayment.metadata?.orderId || providerPayment.metadata.orderId !== payment.orderId) {
-    return json({ error: "order mismatch" }, 400);
+    throw new PaymentProcessingError("order mismatch", 400);
   }
 
-  // The provider notification is not guaranteed to contain event_id.
-  // The payment id is the stable idempotency key across delivery retries.
-  const webhookEventId = `yookassa:${externalId}`;
-
+  // Terminal states have independent claims: a cancellation must never
+  // suppress a later success notification for the same provider payment.
+  const webhookEventId = `yookassa:${externalId}:${providerPayment.status}`;
   const existingEvent = await d.db.webhookEvent.findUnique({ where: { id: webhookEventId } });
-  if (existingEvent) return json({ ok: true }, 200);
+  if (existingEvent) return { status: providerPayment.status };
+
+  if (providerPayment.status === "canceled") {
+    try {
+      await d.db.$transaction([
+        d.db.payment.updateMany({
+          where: { id: payment.id, status: "PENDING" },
+          data: { status: "CANCELED" },
+        }),
+        d.db.order.updateMany({
+          where: { id: payment.orderId, status: "PAYMENT_PENDING" },
+          data: { status: "PREVIEW_READY" },
+        }),
+        d.db.webhookEvent.create({ data: { id: webhookEventId } }),
+      ]);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "P2002") return { status: "canceled" };
+      await d.db.webhookEvent.delete({ where: { id: webhookEventId } }).catch(() => {});
+      throw new PaymentProcessingError("webhook processing failed", 500);
+    }
+    return { status: "canceled" };
+  }
 
   let shouldFulfil = true;
   let releaseClaimForLiveJob = false;
@@ -87,15 +114,16 @@ export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): 
     const now = new Date();
     const [paymentTransition, orderTransition] = await d.db.$transaction([
       d.db.payment.updateMany({
-        where: { id: payment.id, status: "PENDING" },
+        // A provider success is authoritative even if cancellation won locally first.
+        where: { id: payment.id, status: { in: ["PENDING", "CANCELED"] } },
         data: { status: "SUCCEEDED", paidAt: now },
       }),
       d.db.order.updateMany({
-        where: { id: payment.orderId, status: "PAYMENT_PENDING" },
+        where: { id: payment.orderId, status: { in: ["PAYMENT_PENDING", "PREVIEW_READY"] } },
         data: { status: "PAID", paidAt: now },
       }),
-      // Claim the payment before fulfilment so a parallel webhook
-      // cannot enqueue the paid generation twice.
+      // Claim the terminal success before fulfilment so a parallel webhook
+      // or reconcile tick cannot enqueue the paid generation twice.
       d.db.webhookEvent.create({ data: { id: webhookEventId } }),
     ]);
 
@@ -114,6 +142,7 @@ export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): 
           releaseClaimForLiveJob = true;
         }
       } else {
+        // READY and every other terminal/non-payment state stay untouched.
         shouldFulfil = false;
       }
     }
@@ -125,20 +154,98 @@ export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): 
     }
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code;
-    if (code === "P2002") return json({ ok: true }, 200);
+    if (code === "P2002") return { status: "succeeded" };
     await d.db.webhookEvent.delete({ where: { id: webhookEventId } }).catch(() => {});
-    return json({ error: "webhook processing failed" }, 500);
+    throw new PaymentProcessingError("webhook processing failed", 500);
   }
 
-  if (!shouldFulfil) return json({ ok: true }, 200);
+  if (shouldFulfil) {
+    try {
+      await d.fulfilment(payment.orderId);
+    } catch {
+      // Release the event claim so a provider retry can run fulfilment again.
+      await d.db.webhookEvent.delete({ where: { id: webhookEventId } }).catch(() => {});
+      throw new PaymentProcessingError("fulfilment failed", 500);
+    }
+  }
+
+  return { status: "succeeded" };
+}
+
+export interface ReconcileDeps extends Partial<WebhookDeps> {
+  now?: () => Date;
+  onError?: (externalId: string, error: unknown) => void;
+}
+
+export async function reconcilePendingPayments(deps: ReconcileDeps = {}) {
+  const database = deps.db ?? defaultDb;
+  const cutoff = new Date((deps.now?.() ?? new Date()).getTime() - PAYMENT_RECONCILE_AGE_MS);
+  const pending = await database.payment.findMany({
+    where: {
+      status: "PENDING",
+      createdAt: { lt: cutoff },
+      externalId: { not: { startsWith: "pending:" } },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { externalId: true },
+  });
+  const result = { checked: pending.length, succeeded: 0, canceled: 0, pending: 0, failed: 0 };
+
+  // Sequential provider lookups avoid an unbounded burst on every worker tick.
+  for (const payment of pending) {
+    try {
+      const outcome = await processProviderPayment(payment.externalId, deps);
+      result[outcome.status]++;
+    } catch (error) {
+      result.failed++;
+      deps.onError?.(payment.externalId, error);
+    }
+  }
+  return result;
+}
+
+export const PAYMENT_RECONCILE_INTERVAL_MS = 60_000;
+
+export function schedulePaymentReconciliation(
+  run: () => Promise<unknown>,
+  onError: (error: unknown) => void = (error) => console.error("[payments] reconcile tick failed", error),
+) {
+  let active: Promise<void> | null = null;
+  let stopped = false;
+  const tick = () => {
+    if (stopped || active) return;
+    active = Promise.resolve()
+      .then(async () => { await run(); })
+      .catch(onError)
+      .finally(() => { active = null; });
+  };
+  const timer = setInterval(tick, PAYMENT_RECONCILE_INTERVAL_MS);
+  return {
+    stop: async () => {
+      stopped = true;
+      clearInterval(timer);
+      await active;
+    },
+  };
+}
+
+export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): Promise<Response> {
+  let body: { event?: string; event_id?: string; object?: { id?: string } };
+  try {
+    body = await req.json() as typeof body;
+  } catch {
+    return json({ error: "invalid json" }, 400);
+  }
+
+  const externalId = body?.object?.id;
+  if (!isValidYooKassaPaymentId(externalId)) return json({ error: "invalid payment id" }, 400);
 
   try {
-    await d.fulfilment(payment.orderId);
-  } catch {
-    // Release the event claim so YooKassa's retry can run fulfilment again.
-    await d.db.webhookEvent.delete({ where: { id: webhookEventId } }).catch(() => {});
-    return json({ error: "fulfilment failed" }, 500);
+    const result = await processProviderPayment(externalId, deps);
+    if (result.status === "pending") return json({ error: "payment not succeeded" }, 400);
+    return json({ ok: true }, 200);
+  } catch (err) {
+    if (err instanceof PaymentProcessingError) return json({ error: err.message }, err.statusCode);
+    throw err;
   }
-
-  return json({ ok: true }, 200);
 }
