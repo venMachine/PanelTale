@@ -54,94 +54,187 @@ try {
   check("auth: пользователь вошёл", page.url().includes("/account"));
 
   const steps = [
-    { name: "occasion", path: `/create/occasion?${QUERY}`, selector: ".occasion-selector" },
-    { name: "style", path: `/create/style?${QUERY}`, selector: ".style-panel" },
-    { name: "heroes", path: `/create/heroes?${QUERY}`, selector: ".hero-sheet" },
-    { name: "story", path: `/create/story?${QUERY}`, selector: ".story-manuscript" },
-    { name: "preview", path: `/preview?${QUERY}`, selector: ".order-sheet" },
+    { name: "occasion", path: `/create/occasion?${QUERY}`, selector: ".occasion-selector", critical: [".occasion-stage", ".occasion-options", ".occasion-selector__note"] },
+    { name: "style", path: `/create/style?${QUERY}`, selector: ".style-panel", critical: [".style-panel", ".page-count select", ".style-summary"] },
+    { name: "heroes", path: `/create/heroes?${QUERY}`, selector: ".hero-sheet", critical: [".hero-sheet", ".consent", ".consent input", ".add-hero", ".text-button"] },
+    { name: "story", path: `/create/story?${QUERY}`, selector: ".story-manuscript", critical: [".story-manuscript", ".story-wishes__input", ".story-generate"] },
+    { name: "preview", path: `/preview?${QUERY}`, selector: ".order-sheet", critical: [".book-stage", ".book-page", ".regen", ".order-sheet", ".pay", ".offer"] },
   ];
 
-  for (const step of steps) {
-    await page.goto(`${BASE}${step.path}`, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(step.selector, { timeout: 15000 });
-    await page.waitForTimeout(500);
+  const FIT_VIEWPORTS = [
+    { width: 1920, height: 923 },
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+  ];
+  const FIT_TMP = path.resolve("tests/.tmp/wizard-fit-final");
+  await fs.mkdir(FIT_TMP, { recursive: true });
+  const fitReport = [];
 
-    await page.screenshot({ path: path.join(TMP, `final-${step.name}.png`), fullPage: true });
-    check(`desktop ${step.name}: screenshot сохранён`, await fs.access(path.join(TMP, `final-${step.name}.png`)).then(() => true, () => false));
+  const stabilize = async (target) => {
+    await target.evaluate(async () => {
+      await Promise.all(Array.from(document.images).map((img) => img.complete || new Promise((resolve) => {
+        img.onload = img.onerror = resolve;
+      })));
+      await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await target.waitForTimeout(800);
+  };
 
-    const stepsCount = await page.locator(".steps__item").count();
-    check(`desktop ${step.name}: 5 steps`, stepsCount === 5);
+  for (const vp of FIT_VIEWPORTS) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    for (const step of steps) {
+      const label = `${step.name} ${vp.width}x${vp.height}`;
+      await page.goto(`${BASE}${step.path}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(step.selector, { timeout: 15000 });
+      await stabilize(page);
 
-    const h1Visible = await page.locator("h1").first().isVisible();
-    check(`desktop ${step.name}: h1 виден`, h1Visible);
-
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    check(`desktop ${step.name}: нет horizontal overflow`, overflow);
-
-    const images = await page.locator("img").all();
-    let allImagesLoaded = true;
-    for (const img of images) {
-      const naturalWidth = await img.evaluate((el) => el.naturalWidth);
-      if (naturalWidth === 0) {
-        allImagesLoaded = false;
-        break;
-      }
-    }
-    check(`desktop ${step.name}: все images загружены (naturalWidth > 0)`, allImagesLoaded);
-
-    const selector = step.selector;
-    const box = await page.locator(selector).boundingBox();
-    if (box) {
-      let expectedX, expectedWidth;
-      switch (step.name) {
-        case "occasion":
-          expectedX = 872;
-          expectedWidth = 504;
-          break;
-        case "style":
-          expectedX = 608;
-          expectedWidth = 768;
-          break;
-        case "heroes":
-          expectedX = 572;
-          expectedWidth = 804;
-          break;
-        case "story":
-          expectedX = 608;
-          expectedWidth = 768;
-          break;
-        case "preview":
-          expectedX = 896;
-          expectedWidth = 480;
-          break;
-      }
-      check(`desktop ${step.name}: x ≈ ${expectedX} (±2)`, approxEqual(box.x, expectedX), `actual=${box.x.toFixed(1)}`);
-      check(`desktop ${step.name}: width ≈ ${expectedWidth} (±2)`, approxEqual(box.width, expectedWidth), `actual=${box.width.toFixed(1)}`);
-    }
-
-    if (step.name === "preview") {
-      const bookPageCount = await page.locator(".book-page").count();
-      check(`desktop ${step.name}: одна .book-page`, bookPageCount === 1);
-
-      // Wait for images, fonts, and layout stabilization before measuring
-      await page.evaluate(async () => {
-        await Promise.all(Array.from(document.images).map((img) => img.complete || new Promise((resolve) => {
-          img.onload = img.onerror = resolve;
-        })));
-        await document.fonts.ready;
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const fit = await page.evaluate(() => {
+        const wizard = document.querySelector(".wizard");
+        const main = document.querySelector(".wizard__main");
+        const rect = wizard.getBoundingClientRect();
+        return {
+          innerH: window.innerHeight,
+          docScroll: document.documentElement.scrollHeight,
+          wizardBottom: rect.bottom,
+          wizardClient: wizard.clientHeight,
+          wizardScroll: wizard.scrollHeight,
+          wizardOverflowY: getComputedStyle(wizard).overflowY,
+          mainOverflowY: getComputedStyle(main).overflowY,
+          mainClient: main.clientHeight,
+          mainScroll: main.scrollHeight,
+        };
       });
-      await page.waitForTimeout(500);
+      const detail = `doc=${fit.docScroll}/${fit.innerH}, wizard bottom=${fit.wizardBottom.toFixed(1)} client=${fit.wizardClient} scroll=${fit.wizardScroll}`;
+      check(`${label}: document.scrollHeight <= innerHeight+1`, fit.docScroll <= fit.innerH + 1, detail);
+      check(`${label}: wizard.bottom <= innerHeight+1`, fit.wizardBottom <= fit.innerH + 1, detail);
+      check(`${label}: wizard.clientHeight <= innerHeight+1`, fit.wizardClient <= fit.innerH + 1, detail);
+      check(`${label}: wizard.scrollHeight <= clientHeight+1 (нет внутреннего scroll)`, fit.wizardScroll <= fit.wizardClient + 1, detail);
+      check(`${label}: main.scrollHeight <= clientHeight+1`, fit.mainScroll <= fit.mainClient + 1, `main scroll=${fit.mainScroll} client=${fit.mainClient}`);
+      check(`${label}: overflowY visible на wizard/main (без маскировки)`, fit.wizardOverflowY === "visible" && fit.mainOverflowY === "visible", `wizard=${fit.wizardOverflowY}, main=${fit.mainOverflowY}`);
 
-      const bookPage = page.locator(".book-page");
-      const bookBox = await bookPage.boundingBox();
-      if (bookBox) {
-        const aspectRatio = bookBox.width / bookBox.height;
-        const expectedRatio = 3 / 2;
-        check(`desktop ${step.name}: aspect ratio ≈ 2/3`, approxEqual(aspectRatio, expectedRatio, 0.05), `actual=${aspectRatio.toFixed(3)}`);
+      const critical = await page.evaluate((selectors) => {
+        const innerH = window.innerHeight;
+        return selectors.map((sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return { sel, found: false };
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const visible = rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+          const x = Math.min(Math.max(rect.x + rect.width / 2, 1), window.innerWidth - 1);
+          const y = Math.min(rect.bottom - 3, innerH - 1);
+          const hit = y >= 0 ? document.elementFromPoint(x, y) : null;
+          const hitOk = hit === el || (hit && el.contains(hit));
+          return { sel, found: true, visible, bottom: rect.bottom, top: rect.top, hitOk, limit: innerH - 8 };
+        });
+      }, step.critical);
+      let maxBottom = 0;
+      for (const c of critical) {
+        if (!c.found) {
+          check(`${label}: ${c.sel} найден`, false);
+          continue;
+        }
+        maxBottom = Math.max(maxBottom, c.bottom);
+        check(`${label}: ${c.sel} виден`, c.visible);
+        check(`${label}: ${c.sel} bottom <= innerHeight-8`, c.bottom <= c.limit, `bottom=${c.bottom.toFixed(1)}, limit=${c.limit}`);
+        check(`${label}: ${c.sel} доступен внизу (hit-test, не обрезан)`, c.hitOk, `bottom=${c.bottom.toFixed(1)}`);
+      }
+      fitReport.push({ step: step.name, vp: `${vp.width}x${vp.height}`, doc: fit.docScroll, innerH: fit.innerH, wizardClient: fit.wizardClient, wizardScroll: fit.wizardScroll, wizardBottom: +fit.wizardBottom.toFixed(1), criticalBottom: +maxBottom.toFixed(1), slack: +(fit.innerH - 8 - maxBottom).toFixed(1) });
+
+      const stepsCount = await page.locator(".steps__item").count();
+      check(`${label}: 5 steps`, stepsCount === 5);
+      const h1Visible = await page.locator("h1").first().isVisible();
+      check(`${label}: h1 виден`, h1Visible);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      check(`${label}: нет horizontal overflow`, overflow);
+
+      const images = await page.locator("img").all();
+      let allImagesLoaded = true;
+      for (const img of images) {
+        const naturalWidth = await img.evaluate((el) => el.naturalWidth);
+        if (naturalWidth === 0) {
+          allImagesLoaded = false;
+          break;
+        }
+      }
+      check(`${label}: все images загружены (naturalWidth > 0)`, allImagesLoaded);
+
+      if (vp.width === 1440) {
+        await page.screenshot({ path: path.join(TMP, `final-${step.name}.png`), fullPage: true });
+        check(`${label}: screenshot сохранён`, await fs.access(path.join(TMP, `final-${step.name}.png`)).then(() => true, () => false));
+
+        const box = await page.locator(step.selector).boundingBox();
+        if (box) {
+          let expectedX, expectedWidth;
+          switch (step.name) {
+            case "occasion":
+              expectedX = 872;
+              expectedWidth = 504;
+              break;
+            case "style":
+              expectedX = 608;
+              expectedWidth = 768;
+              break;
+            case "heroes":
+              expectedX = 572;
+              expectedWidth = 804;
+              break;
+            case "story":
+              expectedX = 608;
+              expectedWidth = 768;
+              break;
+            case "preview":
+              expectedX = 896;
+              expectedWidth = 480;
+              break;
+          }
+          check(`${label}: x ≈ ${expectedX} (±2)`, approxEqual(box.x, expectedX), `actual=${box.x.toFixed(1)}`);
+          check(`${label}: width ≈ ${expectedWidth} (±2)`, approxEqual(box.width, expectedWidth), `actual=${box.width.toFixed(1)}`);
+        }
+      }
+
+      if (step.name === "preview") {
+        const bookPageCount = await page.locator(".book-page").count();
+        check(`${label}: одна .book-page`, bookPageCount === 1);
+
+        const containment = await page.evaluate(() => {
+          const r = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+          const stage = r(".book-stage");
+          const page_ = r(".book-page");
+          const sheet = r(".order-sheet");
+          const offer = r(".offer");
+          const pay = r(".pay");
+          const regen = r(".regen");
+          return {
+            pageInStage: page_ && stage && page_.bottom <= stage.bottom + 1 && page_.top >= stage.top - 1,
+            offerInSheet: offer && sheet && offer.bottom <= sheet.bottom + 1,
+            payInSheet: pay && sheet && pay.bottom <= sheet.bottom + 1,
+            regenInStage: regen && stage && regen.bottom <= stage.bottom + 1,
+            aspect: page_ ? page_.width / page_.height : 0,
+          };
+        });
+        check(`${label}: book-page целиком внутри book-stage (не обрезан)`, containment.pageInStage);
+        check(`${label}: offer внутри order-sheet`, containment.offerInSheet);
+        check(`${label}: pay внутри order-sheet`, containment.payInSheet);
+        check(`${label}: regen внутри book-stage`, containment.regenInStage);
+        check(`${label}: aspect ratio ≈ 3/2`, approxEqual(containment.aspect, 3 / 2, 0.05), `actual=${containment.aspect.toFixed(3)}`);
+      }
+
+      if (vp.width === 1920 && (step.name === "occasion" || step.name === "preview")) {
+        await page.screenshot({ path: path.join(FIT_TMP, `${step.name}-1920x923.png`), fullPage: false });
+      }
+      if (vp.width === 1366 && step.name === "heroes") {
+        await page.screenshot({ path: path.join(FIT_TMP, "heroes-1366x768.png"), fullPage: false });
       }
     }
   }
+
+  console.log("\n=== FIT TABLE ===");
+  for (const row of fitReport) {
+    console.log(`${row.step} ${row.vp}: doc=${row.doc}/${row.innerH} wizard client=${row.wizardClient} scroll=${row.wizardScroll} bottom=${row.wizardBottom} criticalBottom=${row.criticalBottom} slack=${row.slack}`);
+  }
+  const worst = fitReport.filter((r) => r.vp === "1366x768").sort((a, b) => a.slack - b.slack)[0];
+  console.log(`tightest 1366x768 step: ${worst.step} (slack=${worst.slack})`);
 
   // Multi-breakpoint header layout check with isolated contexts
   const headerBreakpoints = [

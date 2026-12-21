@@ -218,7 +218,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 <style scoped>
 .preview-scene {
   position: relative;
-  margin-top: 168px;
+  margin-top: 100px;
   display: grid;
   grid-template-columns: minmax(0, 784px) 480px;
   gap: 48px;
@@ -235,7 +235,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .book-stage {
   position: relative;
-  height: 652px;
+  height: clamp(380px, 48vh, 520px);
   padding: 28px 32px 32px;
   overflow: hidden;
   border: 0;
@@ -318,7 +318,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .regen.btn--secondary {
   position: absolute;
-  top: 572px;
+  bottom: 32px;
   left: 32px;
   width: 179px;
   height: 48px;
@@ -346,7 +346,7 @@ function onFormatKeydown(event: KeyboardEvent) {
 }
 .locked-leaves {
   position: absolute;
-  top: 584px;
+  bottom: 44px;
   left: 451px;
   width: 269px;
   height: 24px;
@@ -397,7 +397,7 @@ function onFormatKeydown(event: KeyboardEvent) {
   flex-direction: column;
   gap: 20px;
   min-width: 0;
-  height: 652px;
+  height: clamp(380px, 48vh, 520px);
   padding: 32px 36px 36px;
   border: 0;
   background: var(--paper);
@@ -544,7 +544,7 @@ function onFormatKeydown(event: KeyboardEvent) {
   position: static;
   width: 100%;
   height: 60px;
-  min-height: 0;
+  min-height: 60px;
   margin: auto 0 0;
   border: 0;
   border-radius: 0;
@@ -744,7 +744,7 @@ function onFormatKeydown(event: KeyboardEvent) {
   }
   .pay {
     height: 56px;
-    min-height: 0;
+    min-height: 56px;
     margin-top: 4px;
   }
   .offer {
@@ -768,6 +768,84 @@ function onFormatKeydown(event: KeyboardEvent) {
     font-weight: 400;
     line-height: 24px;
     box-shadow: none;
+  }
+}
+@media (min-width: 1280px) {
+  .preview-scene {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+    margin-top: 110px;
+    padding: 0;
+  }
+  .book-column {
+    height: 100%;
+  }
+  .book-stage {
+    height: 100%;
+  }
+  .book-spread {
+    width: auto;
+    height: min(calc(100% - 168px), 480px);
+    aspect-ratio: 3 / 2;
+  }
+  .order-sheet {
+    height: 100%;
+    gap: 14px;
+    padding: 24px 28px;
+  }
+  .formats {
+    gap: 14px;
+  }
+  .format-option,
+  .format-option--selected {
+    height: auto;
+    padding: 14px 18px;
+  }
+  .format-option__list {
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .format-option__list > span {
+    line-height: 20px;
+  }
+  .pay {
+    height: 52px;
+    min-height: 52px;
+  }
+  .offer {
+    line-height: 20px;
+  }
+}
+@media (min-width: 1280px) and (max-height: 850px) {
+  .order-sheet {
+    gap: 8px;
+    padding: 16px 20px;
+  }
+  .order-sheet h2 {
+    font-size: 24px;
+  }
+  .formats {
+    gap: 8px;
+  }
+  .format-option,
+  .format-option--selected {
+    padding: 10px 14px;
+  }
+  .format-option__list {
+    gap: 2px;
+    margin-top: 4px;
+  }
+  .format-option__list > span {
+    line-height: 18px;
+  }
+  .pay {
+    height: 44px;
+    min-height: 44px;
+  }
+  .offer {
+    font-size: 12px;
+    line-height: 18px;
   }
 }
 </style>

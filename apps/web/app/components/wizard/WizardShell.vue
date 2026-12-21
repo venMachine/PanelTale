@@ -523,6 +523,26 @@ useSeoMeta({ robots: "noindex, nofollow" });
   }
 }
 
+/* ── Desktop: viewport-height layout, page stage fills the remaining space ── */
+@media (min-width: 1280px) {
+  .wizard {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .wizard__main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .wizard--world[data-step="4"] .wizard__main {
+    padding-top: 32px;
+    padding-bottom: 32px;
+  }
+  .wizard--world[data-step="4"] .wizard__head {
+    top: 32px;
+  }
+}
+
 /* ── Edge arrows (fixed position, for e2e + desktop) ── */
 .wizard-edge {
   position: fixed;

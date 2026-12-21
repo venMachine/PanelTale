@@ -619,4 +619,57 @@ onBeforeUnmount(() => {
     width: 100%;
   }
 }
+@media (min-width: 1280px) and (max-height: 1200px) {
+  .story-scene {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  .story-manuscript {
+    height: 100%;
+  }
+  .story-wishes {
+    top: 24px;
+    right: 32px;
+    left: 32px;
+    width: auto;
+  }
+  .story-wishes__input {
+    height: 88px;
+    margin-top: 12px;
+  }
+  .story-actions {
+    top: 164px;
+    left: 32px;
+  }
+  .story-generate {
+    height: 44px;
+  }
+  .story-progress {
+    top: 228px;
+    right: 32px;
+    left: 32px;
+    width: auto;
+    height: 140px;
+    padding-top: 16px;
+  }
+  .story-progress__steps {
+    gap: 8px;
+  }
+  .story-result {
+    top: 380px;
+    right: 32px;
+    left: 32px;
+    width: auto;
+    height: 88px;
+    padding: 12px 16px;
+  }
+  .story-result__logline {
+    margin-top: 8px;
+  }
+  .story-error {
+    top: 470px;
+    left: 32px;
+  }
+}
 </style>

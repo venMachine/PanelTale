@@ -180,7 +180,15 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
 
       <aside class="hero-bookmark">
         <div class="hero-bookmark__cover">
-          <img src="/img/figma/heroes-book.png" :alt="t('styles.imageAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })" />
+          <AppPicture
+            :name="selectedStyle.image"
+            :widths="[320, 640]"
+            :width="640"
+            :height="954"
+            sizes="200px"
+            :alt="t('styles.imageAlt', { name: t(`styles.items.${selectedStyle.id}.name`) })"
+            eager
+          />
         </div>
         <div class="hero-bookmark__copy">
           <p class="hero-bookmark__label">{{ t("create.heroes.selectedStyle") }}</p>
@@ -214,7 +222,6 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   padding: 0;
   overflow: visible;
   border: 0;
-  background: var(--ink);
 }
 .hero-cast,
 .hero-sheet,
@@ -224,7 +231,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
 }
 .hero-cast {
   position: absolute;
-  top: 522px;
+  top: 554px;
   left: 0;
   z-index: 2;
   grid-column: auto;
@@ -242,7 +249,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
 }
 .hero-bookmark {
   position: absolute;
-  top: 168px;
+  top: 200px;
   left: 0;
   grid-column: 1;
   grid-row: 1;
@@ -613,7 +620,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   display: block;
   width: 200px;
   height: 300px;
-  object-fit: fill;
+  object-fit: cover;
 }
 .hero-bookmark__copy {
   display: none;
@@ -716,18 +723,29 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
 }
 @media (max-width: 1200px) {
   .heroes-scene {
-    grid-template-columns: minmax(280px, 0.4fr) minmax(0, 1fr);
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
-    padding: 0 40px;
+    padding: 220px 0 0;
   }
   .hero-cast {
     position: static;
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
     width: 100%;
   }
+  .hero-sheet {
+    grid-column: 1;
+    grid-row: 2;
+    max-width: none;
+  }
   .hero-bookmark {
-    width: min(28vw, 300px);
+    position: relative;
+    top: auto;
+    left: auto;
+    grid-column: 1;
+    grid-row: 1;
+    width: 214px;
   }
   .photo-sheet {
     left: 32px;
@@ -749,6 +767,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   }
   .hero-sheet {
     grid-column: 1;
+    grid-row: auto;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -877,6 +896,102 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
     align-items: flex-start;
     flex-direction: column;
     gap: 4px;
+  }
+}
+@media (min-width: 1280px) and (max-height: 1200px) {
+  .heroes-scene {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+  .hero-sheet {
+    height: 100%;
+  }
+  .hero-bookmark {
+    top: 180px;
+    width: 120px;
+  }
+  .hero-bookmark__cover {
+    width: 120px;
+    height: 176px;
+  }
+  .hero-bookmark__cover::after {
+    top: 7px;
+    left: 7px;
+    width: 106px;
+    height: 160px;
+  }
+  .hero-bookmark__cover :deep(img) {
+    width: 106px;
+    height: 160px;
+  }
+  .hero-cast {
+    top: 180px;
+    left: 150px;
+    width: 310px;
+  }
+  .add-hero.btn--secondary {
+    min-height: 44px;
+  }
+  .hero-sheet__head {
+    top: 24px;
+    right: 32px;
+    left: 32px;
+  }
+  .hero-sheet__fields {
+    top: 64px;
+    right: 32px;
+    left: 32px;
+  }
+  .hero-sheet__fields .field input {
+    height: 44px;
+    margin-top: 8px;
+  }
+  .photo-sheet {
+    top: 156px;
+    right: 32px;
+    left: 32px;
+    width: auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .photo-slot {
+    width: 100%;
+    height: 110px;
+    padding: 10px;
+  }
+  .photo-slot__action {
+    gap: 4px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .photo-slot__action svg {
+    width: 16px;
+    height: 16px;
+  }
+  .appearance-field {
+    top: 276px;
+    right: 32px;
+    left: 32px;
+  }
+  .appearance-field textarea {
+    height: 64px;
+    margin-top: 8px;
+  }
+  .text-button {
+    top: 392px;
+    left: 32px;
+  }
+  .heroes-error {
+    top: 392px;
+    right: 32px;
+    left: auto;
+    max-width: 60%;
+  }
+  .consent {
+    height: 56px;
+    min-height: 56px;
+    margin: 24px -64px -32px;
+    padding: 16px 64px;
   }
 }
 </style>
