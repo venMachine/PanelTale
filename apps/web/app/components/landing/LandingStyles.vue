@@ -260,11 +260,7 @@ onBeforeUnmount(() => cleanup?.());
   height: 100%;
 }
 .is-cinematic .book__cover :deep(img) {
-  transform: scale(1.045);
-  transition: transform 1600ms cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.is-cinematic .book.is-active .book__cover :deep(img) {
-  transform: scale(1);
+  object-fit: contain;
 }
 .is-cinematic .book__content {
   position: absolute;
@@ -308,7 +304,7 @@ onBeforeUnmount(() => cleanup?.());
   background: linear-gradient(270deg, var(--scene-bg) 0%, color-mix(in srgb, var(--scene-bg) 55%, transparent) 12%, transparent 38%);
 }
 .is-cinematic .book--superhero .book__cover :deep(img) {
-  object-position: 50% 50%;
+  object-position: 50% 0%;
 }
 .is-cinematic .book--superhero .book__content {
   right: max(var(--pad-x), calc((100vw - var(--container)) / 2 + var(--pad-x)));
@@ -322,7 +318,7 @@ onBeforeUnmount(() => cleanup?.());
   object-position: 50% 50%;
 }
 .is-cinematic .book--fairytale .book__cover :deep(img) {
-  object-position: 50% 78%;
+  object-position: 50% 65%;
 }
 .is-cinematic .book--fairytale .book__cover {
   inset: 0;
@@ -383,6 +379,9 @@ onBeforeUnmount(() => cleanup?.());
       linear-gradient(180deg, rgb(217 213 204 / 0.2) 0%, rgb(217 213 204 / 0.05) 34%, rgb(217 213 204 / 0.88) 100%);
   }
   .is-cinematic .book__cover :deep(img) {
+    object-position: 50% 34%;
+  }
+  .is-cinematic .book--superhero .book__cover :deep(img) {
     object-position: 50% 34%;
   }
   .is-cinematic .book__content,

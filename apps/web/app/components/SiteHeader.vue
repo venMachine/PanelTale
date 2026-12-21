@@ -184,6 +184,9 @@ onBeforeUnmount(() => {
   .site-header__row {
     gap: var(--s4);
   }
+  .auth-link {
+    display: none;
+  }
   .mobile-menu {
     display: block;
     margin-left: auto;
