@@ -102,6 +102,9 @@ export async function handleCheckout(req: Request, ctx: Ctx, deps?: Partial<Chec
     if (productKind !== "DIGITAL" && productKind !== "PRINT") {
       return json({ error: "invalid productKind" }, 400, cors);
     }
+    if (productKind === "PRINT" && !env().PRINT_ENABLED) {
+      return json({ error: "print is disabled" }, 409, cors);
+    }
     const configuration = checkOrderConfiguration({ ...order, productKind });
     if (!configuration.ok) {
       const status = configuration.reason === "INVALID_FORMAT" ? 400 : 409;

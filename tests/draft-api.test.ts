@@ -19,6 +19,9 @@ const TEXT = Buffer.from("hello, not an image");
 const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-"));
 process.env.STORAGE_LOCAL_DIR = storageDir;
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-file-urls";
+const previousPrintEnabled = process.env.PRINT_ENABLED;
+// The RU PRINT creation case below is the explicit opt-in path; T-04 has a separate disabled suite.
+process.env.PRINT_ENABLED = "true";
 
 const BASE = "http://test.local";
 let POST_DRAFT: typeof import("../src/app/api/drafts/route").POST;
@@ -70,6 +73,8 @@ afterAll(async () => {
   }
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
+  if (previousPrintEnabled === undefined) delete process.env.PRINT_ENABLED;
+  else process.env.PRINT_ENABLED = previousPrintEnabled;
 });
 
 async function draftWithHero() {

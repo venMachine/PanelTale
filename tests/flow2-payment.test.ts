@@ -8,6 +8,8 @@ const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-flow2-payment-"))
 process.env.STORAGE_LOCAL_DIR = storageDir;
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-flow2-payment";
 process.env.APP_URL = process.env.APP_URL || "http://localhost:3000";
+const previousPrintEnabled = process.env.PRINT_ENABLED;
+process.env.PRINT_ENABLED = "true";
 
 let db: typeof import("../src/lib/db").db;
 let handleCheckout: typeof import("../src/lib/flow2/checkout-handler").handleCheckout;
@@ -199,6 +201,8 @@ afterAll(async () => {
   for (const id of createdUsers) await db.user.delete({ where: { id } }).catch(() => {});
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
+  if (previousPrintEnabled === undefined) delete process.env.PRINT_ENABLED;
+  else process.env.PRINT_ENABLED = previousPrintEnabled;
 });
 
 describe("checkout", () => {
@@ -275,6 +279,37 @@ describe("checkout", () => {
     });
   });
 
+  it("T-04 rejects PRINT checkout when printing is disabled", async () => {
+    const user = await createUser(`checkout-print-disabled-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id, productKind: "PRINT" });
+    const provider = new FakeYooKassaProvider();
+    const { env } = await import("../src/lib/env");
+    const testEnv = env();
+    const previousTestPrintEnabled = testEnv.PRINT_ENABLED;
+    testEnv.PRINT_ENABLED = false;
+
+    try {
+      const res = await handleCheckout(
+        req("/api/orders/checkout", "POST", { productKind: "PRINT" }),
+        { params: Promise.resolve({ id: order.id }) },
+        { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+      );
+      const body = await res.json() as { paymentId?: string; error?: string };
+      if (body.paymentId) createdPayments.push(body.paymentId);
+
+      expect(res.status).toBe(409);
+      expect(body.error).toBe("print is disabled");
+      expect(provider.createCalls).toBe(0);
+      expect(await db.payment.findMany({ where: { orderId: order.id } })).toHaveLength(0);
+      expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+        status: "PREVIEW_READY",
+        productKind: "PRINT",
+      });
+    } finally {
+      testEnv.PRINT_ENABLED = previousTestPrintEnabled;
+    }
+  });
+
   it("T-03 rejects selected PRINT when the order region forbids it", async () => {
     const user = await createUser(`checkout-format-forbidden-${Date.now()}@example.com`);
     const order = await makeOrder({ userId: user.id, locale: "en", dialogLocale: "en" });
@@ -285,9 +320,11 @@ describe("checkout", () => {
       { params: Promise.resolve({ id: order.id }) },
       { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
     );
+    const body = await res.json() as { error?: string; reason?: string };
 
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
+    expect(body).toEqual({ error: "invalid order configuration", reason: "REGION_FORMAT_FORBIDDEN" });
     expect(provider.createCalls).toBe(0);
     expect(await db.payment.findMany({ where: { orderId: order.id } })).toHaveLength(0);
     expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({

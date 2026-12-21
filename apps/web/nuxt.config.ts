@@ -6,6 +6,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: "",
+      printEnabled: process.env.PRINT_ENABLED === "true" || process.env.PRINT_ENABLED === "1",
     },
   },
   nitro: {

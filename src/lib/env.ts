@@ -75,6 +75,9 @@ const schema = z.object({
   CDEK_CLIENT_SECRET: z.string().default(""),
   CDEK_FROM_CITY_CODE: z.coerce.number().default(44), // Москва
 
+  // Печатная версия: новые PRINT-заказы и оформление оплаты отключены по умолчанию
+  PRINT_ENABLED: bool,
+
   // Типография: куда и как отправлять заказ
   PRINTSHOP_EMAIL: z.string().default(""),
   PRINTSHOP_EMAIL_CC: z.string().default(""),

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { db } from "./db";
+import { env } from "./env";
 import { fileUrl } from "./filetoken";
 import { OCCASIONS } from "../occasions";
 import { isAllowedPageCount } from "../config/book";
@@ -88,6 +89,9 @@ export function validateConfig(input: { locale: string; occasion: string; styleI
   if (!isStyleId(input.styleId)) throw new DraftError(400, "unknown style");
   if (input.pageCount !== undefined && !isAllowedPageCount(input.styleId, input.pageCount)) {
     throw new DraftError(400, "pageCount not allowed for style");
+  }
+  if (input.productKind === "PRINT" && !env().PRINT_ENABLED) {
+    throw new DraftError(400, "print is disabled");
   }
   if (input.productKind === "PRINT" && input.locale !== "ru") {
     throw new DraftError(400, "print is available for ru locale only");

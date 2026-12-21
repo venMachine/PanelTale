@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatRetailPrice, getRetailPrice, type BookFormat } from "~/data/pricing";
 const { t, locale } = useI18n();
+const { printAvailable } = useBookQuery();
 const localePath = useLocalePath();
 const root = ref<HTMLElement | null>(null);
 const selectedStyle = "superhero";
@@ -62,8 +63,8 @@ useGsapReveal(root, (gsap, rootElement) => {
       <div class="section-head">
         <h2 id="prices-title" class="h1">{{ t("prices.title") }}</h2>
       </div>
-      <div class="prices" :class="{ 'prices--single': locale !== 'ru' }">
-        <article v-if="locale === 'ru'" class="offer offer--main">
+      <div class="prices" :class="{ 'prices--single': !printAvailable }">
+        <article v-if="printAvailable" class="offer offer--main">
           <figure class="offer__visual">
             <img src="/img/price-print.webp" width="2752" height="1536" loading="lazy" decoding="async" :alt="t('hero.imageAlt')" />
           </figure>
