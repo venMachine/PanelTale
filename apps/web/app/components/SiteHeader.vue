@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const supportTelegramUrl = 'https://t.me/PanelTale';
 withDefaults(defineProps<{ tone?: "ink" | "paper"; compact?: boolean }>(), { tone: "paper", compact: false });
 const { locale, setLocale, t } = useI18n();
 const localePath = useLocalePath();
@@ -55,6 +56,10 @@ onBeforeUnmount(() => {
     <div class="container site-header__row">
       <NuxtLink :to="localePath('/')" class="logo">PanelTale</NuxtLink>
       <NuxtLink class="auth-link" :to="authPath">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
+      <a class="support-link" :href="supportTelegramUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('nav.support')">
+        <AppIcon name="headphones" :size="20" />
+        <span class="support-link__text">{{ t("nav.support") }}</span>
+      </a>
       <nav v-if="!compact" class="nav" :aria-label="t('nav.sections')">
         <NuxtLink :to="`${localePath('/')}#styles`">{{ t("nav.styles") }}</NuxtLink>
         <NuxtLink :to="`${localePath('/')}#how`">{{ t("nav.how") }}</NuxtLink>
@@ -75,6 +80,10 @@ onBeforeUnmount(() => {
           <NuxtLink :to="`${localePath('/')}#how`" @click="closeMenu()">{{ t("nav.how") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#prices`" @click="closeMenu()">{{ t("nav.prices") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#faq`" @click="closeMenu()">{{ t("nav.faq") }}</NuxtLink>
+          <a class="mobile-menu__support" :href="supportTelegramUrl" target="_blank" rel="noopener noreferrer" @click="closeMenu()">
+            <AppIcon name="headphones" :size="20" />
+            {{ t("nav.support") }}
+          </a>
           <NuxtLink class="mobile-menu__auth" :to="authPath" @click="closeMenu()">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
         </div>
       </div>
@@ -125,6 +134,23 @@ onBeforeUnmount(() => {
 }
 .nav a:hover {
   text-decoration: underline;
+}
+.support-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2, 0.375rem);
+  color: inherit;
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.support-link:hover {
+  text-decoration: underline;
+}
+.support-link:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 .lang {
   display: flex;
@@ -180,6 +206,18 @@ onBeforeUnmount(() => {
 .mobile-menu__auth {
   display: none;
 }
+.mobile-menu__support {
+  display: flex;
+  align-items: center;
+  gap: var(--s2, 0.375rem);
+  padding-block: var(--s2);
+  color: inherit;
+  text-decoration: none;
+}
+.mobile-menu__support:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
+}
 @media (max-width: 1023px) {
   .site-header__row {
     gap: var(--s4);
@@ -192,6 +230,9 @@ onBeforeUnmount(() => {
     margin-left: auto;
   }
   .nav {
+    display: none;
+  }
+  .support-link__text {
     display: none;
   }
   .mobile-menu__auth {
