@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { db as defaultDb } from "../db";
-import { getFlow2PaymentProvider, type YooKassaPaymentProvider } from "./yookassa";
+import { getFlow2PaymentProvider, isValidYooKassaPaymentId, type YooKassaPaymentProvider } from "./yookassa";
 import { enqueueFlow2FullComic } from "./full-queue";
 import { json } from "../draft";
 
@@ -8,6 +8,20 @@ export interface WebhookDeps {
   db: PrismaClient;
   paymentProvider: YooKassaPaymentProvider;
   fulfilment: (orderId: string) => Promise<void>;
+  hasActiveFullJob: (orderId: string, revision: number) => Promise<boolean>;
+}
+
+async function defaultHasActiveFullJob(orderId: string, revision: number): Promise<boolean> {
+  const jobs = await defaultDb.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM pgboss.job
+    WHERE name = 'book.full'
+      AND state IN ('created', 'retry', 'active')
+      AND data->>'orderId' = ${orderId}
+      AND data->>'revision' = ${String(revision)}
+    LIMIT 1
+  `;
+  return jobs.length > 0;
 }
 
 async function defaultFulfilment(orderId: string): Promise<void> {
@@ -26,6 +40,7 @@ function defaultDeps(): WebhookDeps {
     db: defaultDb,
     paymentProvider: getFlow2PaymentProvider(),
     fulfilment: defaultFulfilment,
+    hasActiveFullJob: defaultHasActiveFullJob,
   };
 }
 
@@ -40,7 +55,7 @@ export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): 
   }
 
   const externalId = body?.object?.id;
-  if (!externalId || typeof externalId !== "string") return json({ error: "missing payment id" }, 400);
+  if (!isValidYooKassaPaymentId(externalId)) return json({ error: "invalid payment id" }, 400);
 
   let providerPayment;
   try {
@@ -59,32 +74,63 @@ export async function handleWebhook(req: Request, deps?: Partial<WebhookDeps>): 
     return json({ error: "order mismatch" }, 400);
   }
 
-  const eventId = body?.event_id;
-  if (!eventId || typeof eventId !== "string") return json({ error: "missing event_id" }, 400);
-  const webhookEventId = `yookassa:${eventId}`;
+  // The provider notification is not guaranteed to contain event_id.
+  // The payment id is the stable idempotency key across delivery retries.
+  const webhookEventId = `yookassa:${externalId}`;
 
   const existingEvent = await d.db.webhookEvent.findUnique({ where: { id: webhookEventId } });
   if (existingEvent) return json({ ok: true }, 200);
 
+  let shouldFulfil = true;
+  let releaseClaimForLiveJob = false;
   try {
-    await d.db.$transaction([
-      d.db.payment.update({
-        where: { id: payment.id },
-        data: { status: "SUCCEEDED", paidAt: new Date() },
+    const now = new Date();
+    const [paymentTransition, orderTransition] = await d.db.$transaction([
+      d.db.payment.updateMany({
+        where: { id: payment.id, status: "PENDING" },
+        data: { status: "SUCCEEDED", paidAt: now },
       }),
-      d.db.order.update({
-        where: { id: payment.orderId },
-        data: { status: "PAID", paidAt: new Date() },
+      d.db.order.updateMany({
+        where: { id: payment.orderId, status: "PAYMENT_PENDING" },
+        data: { status: "PAID", paidAt: now },
       }),
-      // Claim the event id before fulfilment so a parallel webhook
+      // Claim the payment before fulfilment so a parallel webhook
       // cannot enqueue the paid generation twice.
       d.db.webhookEvent.create({ data: { id: webhookEventId } }),
     ]);
+
+    if (paymentTransition.count === 0 && orderTransition.count === 0) {
+      const currentOrder = await d.db.order.findUnique({
+        where: { id: payment.orderId },
+        select: { status: true },
+      });
+      if (currentOrder?.status === "PAID" || currentOrder?.status === "GENERATING") {
+        const activeRevision = await d.db.comicRevision.findFirst({
+          where: { orderId: payment.orderId, status: "running" },
+          select: { revision: true },
+        });
+        if (activeRevision && await d.hasActiveFullJob(payment.orderId, activeRevision.revision)) {
+          shouldFulfil = false;
+          releaseClaimForLiveJob = true;
+        }
+      } else {
+        shouldFulfil = false;
+      }
+    }
+
+    if (releaseClaimForLiveJob) {
+      // This claim only observed a live job. A later delivery must be able
+      // to re-evaluate fulfilment after that job finishes or fails.
+      await d.db.webhookEvent.delete({ where: { id: webhookEventId } });
+    }
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code;
     if (code === "P2002") return json({ ok: true }, 200);
-    throw err;
+    await d.db.webhookEvent.delete({ where: { id: webhookEventId } }).catch(() => {});
+    return json({ error: "webhook processing failed" }, 500);
   }
+
+  if (!shouldFulfil) return json({ ok: true }, 200);
 
   try {
     await d.fulfilment(payment.orderId);

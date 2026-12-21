@@ -110,7 +110,7 @@ afterAll(async () => {
     await db.session.delete({ where: { tokenHash } }).catch(() => {});
   }
   await db.webhookEvent.deleteMany({
-    where: { id: { in: createdExternalIds.map((externalId) => `yookassa:fake-complete:${externalId}`) } },
+    where: { id: { in: createdExternalIds.map((externalId) => `yookassa:${externalId}`) } },
   });
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });

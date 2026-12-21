@@ -20,6 +20,8 @@ const createdUsers: string[] = [];
 const createdOrders: string[] = [];
 const createdPayments: string[] = [];
 const createdEventIds: string[] = [];
+const createdRevisionIds: string[] = [];
+const createdFullJobIds: string[] = [];
 
 function req(url: string, method: string, body?: unknown, headers: Record<string, string> = {}) {
   return new Request(`http://test.local${url}`, {
@@ -94,6 +96,50 @@ function fakeRequireUser(user: { id: string; email: string }) {
   return async () => user;
 }
 
+async function makeRunningWebhookOrder(testId: string, status: "PAID" | "GENERATING" = "PAID") {
+  const user = await createUser(`wh-${testId}-${Date.now()}@example.com`);
+  const order = await makeOrder({ userId: user.id, status, paidAt: new Date() });
+  const provider = new FakeYooKassaProvider();
+  const externalId = `fake-ext-${testId}-${randomBytes(8).toString("hex")}`;
+  const payment = await db.payment.create({
+    data: {
+      orderId: order.id,
+      provider: "YOOKASSA",
+      externalId,
+      status: "SUCCEEDED",
+      amountMinor: 119900,
+      currency: "RUB",
+      email: user.email,
+      paidAt: new Date(),
+    },
+  });
+  createdPayments.push(payment.id);
+  provider.payments.set(externalId, {
+    status: "succeeded",
+    amountMinor: payment.amountMinor,
+    currency: "RUB",
+    metadata: { orderId: order.id, paymentAttemptId: payment.id },
+  });
+  const revision = await db.comicRevision.create({
+    data: { orderId: order.id, revision: 1, modelId: "fake", profileJson: {}, status: "running" },
+  });
+  createdRevisionIds.push(revision.id);
+  return { order, payment, provider, revision };
+}
+
+async function insertFullJob(orderId: string, revision: number, state: "created" | "retry" | "active") {
+  const [job] = await db.$queryRaw<Array<{ id: string }>>`
+    INSERT INTO pgboss.job (name, data, state)
+    VALUES (
+      'book.full',
+      ${JSON.stringify({ orderId, revision, mode: "start", flowVersion: 2 })}::jsonb,
+      ${state}::pgboss.job_state
+    )
+    RETURNING id
+  `;
+  createdFullJobIds.push(job!.id);
+}
+
 beforeAll(async () => {
   ({ db } = await import("../src/lib/db"));
   ({ handleCheckout } = await import("../src/lib/flow2/checkout-handler"));
@@ -104,10 +150,19 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  for (const id of createdFullJobIds) {
+    await db.$executeRaw`DELETE FROM pgboss.job WHERE id = ${id}::uuid`.catch(() => {});
+  }
+  const externalIds = createdPayments.length
+    ? (await db.payment.findMany({ where: { id: { in: createdPayments } }, select: { externalId: true } })).map((row) => row.externalId)
+    : [];
+  await db.webhookEvent.deleteMany({
+    where: { id: { in: [...createdEventIds, ...externalIds].map((id) => `yookassa:${id}`) } },
+  });
   for (const id of createdPayments) await db.payment.delete({ where: { id } }).catch(() => {});
+  for (const id of createdRevisionIds) await db.comicRevision.delete({ where: { id } }).catch(() => {});
   for (const id of createdOrders) await db.order.delete({ where: { id } }).catch(() => {});
   for (const id of createdUsers) await db.user.delete({ where: { id } }).catch(() => {});
-  await db.webhookEvent.deleteMany({ where: { id: { in: createdEventIds.map((id) => `yookassa:${id}`) } } });
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
 });
@@ -316,6 +371,43 @@ describe("webhook", () => {
     expect(paidOrder.paidAt).toBeTruthy();
   });
 
+  it("webhook без event_id принимает оплату один раз", async () => {
+    const user = await createUser(`wh-no-event-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    const checkoutRes = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft({ ...order, status: "PREVIEW_READY" }) },
+    );
+    const { paymentId } = (await checkoutRes.json()) as { paymentId: string };
+    createdPayments.push(paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    provider.simulateSuccess(payment.externalId);
+    let fulfilmentCalls = 0;
+    const deps = { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } };
+    const body = { event: "payment.succeeded", object: { id: payment.externalId } };
+
+    const first = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    const second = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe("SUCCEEDED");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
+  });
+
+  it("webhook отклоняет небезопасный payment id до запроса провайдера", async () => {
+    const provider = new FakeYooKassaProvider();
+    const res = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.succeeded",
+      object: { id: "../payments/another" },
+    }), { db, paymentProvider: provider, fulfilment: async () => {} });
+
+    expect(res.status).toBe(400);
+  });
+
   it("webhook дважды: второй возвращает 200 без повторного fulfilment", async () => {
     const user = await createUser(`wh-dedup-${Date.now()}@example.com`);
     const order = await makeOrder({ userId: user.id });
@@ -356,6 +448,170 @@ describe("webhook", () => {
     expect(fulfilmentCalls).toBe(1);
   });
 
+  it("повторный webhook с другим event_id не откатывает READY", async () => {
+    const user = await createUser(`wh-ready-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    const checkoutRes = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft({ ...order, status: "PREVIEW_READY" }) },
+    );
+    const { paymentId } = (await checkoutRes.json()) as { paymentId: string };
+    createdPayments.push(paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    provider.simulateSuccess(payment.externalId);
+    const firstEventId = `evt-ready-first-${Date.now()}`;
+    const secondEventId = `evt-ready-second-${Date.now()}`;
+    createdEventIds.push(firstEventId, secondEventId, payment.externalId);
+    let fulfilmentCalls = 0;
+    const deps = { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } };
+    const first = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.succeeded", event_id: firstEventId, object: { id: payment.externalId },
+    }), deps);
+    expect(first.status).toBe(200);
+    await db.order.update({ where: { id: order.id }, data: { status: "READY" } });
+    await db.webhookEvent.delete({ where: { id: `yookassa:${payment.externalId}` } });
+
+    const second = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.succeeded", event_id: secondEventId, object: { id: payment.externalId },
+    }), deps);
+
+    expect(second.status).toBe(200);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("READY");
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(1);
+  });
+
+  it("T-01 post-claim job query failure returns 500 and permits a retry", async () => {
+    const { order, payment, provider } = await makeRunningWebhookOrder("query-failure");
+    let failQuery = true;
+    let fulfilmentCalls = 0;
+    const deps = {
+      db,
+      paymentProvider: provider,
+      hasActiveFullJob: async () => {
+        if (failQuery) throw new Error("pgboss query failed");
+        return false;
+      },
+      fulfilment: async () => {
+        fulfilmentCalls++;
+        throw new Error("Revision must be cover_ready or interrupted, got running");
+      },
+    };
+    const body = { event: "payment.succeeded", object: { id: payment.externalId } };
+
+    const failed = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(failed.status).toBe(500);
+    expect(fulfilmentCalls).toBe(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+
+    failQuery = false;
+    const retried = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(retried.status).toBe(500);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAID");
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+  });
+
+  it("T-01 live-job claim release allows a later GENERATING retry", async () => {
+    const { order, payment, provider } = await makeRunningWebhookOrder("live-release");
+    let hasLiveJob = true;
+    let fulfilmentCalls = 0;
+    const deps = {
+      db,
+      paymentProvider: provider,
+      hasActiveFullJob: async () => hasLiveJob,
+      fulfilment: async () => {
+        fulfilmentCalls++;
+        throw new Error("Revision must be cover_ready or interrupted, got running");
+      },
+    };
+    const body = { event: "payment.succeeded", object: { id: payment.externalId } };
+
+    const observed = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(observed.status).toBe(200);
+    expect(fulfilmentCalls).toBe(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+
+    hasLiveJob = false;
+    await db.order.update({ where: { id: order.id }, data: { status: "GENERATING" } });
+    const retried = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(retried.status).toBe(500);
+    expect(fulfilmentCalls).toBe(1);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+  });
+
+  it.each([
+    ["created", "PAID"],
+    ["retry", "GENERATING"],
+    ["active", "PAID"],
+  ] as const)("T-01 %s pg-boss job releases the claim for %s order", async (state, orderStatus) => {
+    const { order, payment, provider, revision } = await makeRunningWebhookOrder(`live-${state}`, orderStatus);
+    await insertFullJob(order.id, revision.revision, state);
+    let fulfilmentCalls = 0;
+
+    const response = await handleWebhook(
+      req("/api/payments/yookassa/webhook", "POST", {
+        event: "payment.succeeded",
+        object: { id: payment.externalId },
+      }),
+      { db, paymentProvider: provider, fulfilment: async () => { fulfilmentCalls++; } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(fulfilmentCalls).toBe(0);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+  });
+
+  it("T-01 stale running revision retry is attempted and remains non-acknowledged", async () => {
+    const user = await createUser(`wh-stale-running-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    const checkoutRes = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft({ ...order, status: "PREVIEW_READY" }) },
+    );
+    const { paymentId } = (await checkoutRes.json()) as { paymentId: string };
+    createdPayments.push(paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    provider.simulateSuccess(payment.externalId);
+
+    let fulfilmentCalls = 0;
+    const deps = {
+      db,
+      paymentProvider: provider,
+      hasActiveFullJob: async () => false,
+      fulfilment: async () => {
+        fulfilmentCalls++;
+        if (fulfilmentCalls === 1) {
+          const revision = await db.comicRevision.create({ data: {
+            orderId: order.id, revision: 1, modelId: "fake", profileJson: {}, status: "running",
+          } });
+          createdRevisionIds.push(revision.id);
+          throw new Error("fulfilment failed after creating revision");
+        }
+        throw new Error("Revision must be cover_ready or interrupted, got running");
+      },
+    };
+    const body = { event: "payment.succeeded", object: { id: payment.externalId } };
+
+    const first = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(first.status).toBe(500);
+
+    const second = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(second.status).toBe(500);
+    expect(fulfilmentCalls).toBe(2);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+
+    const third = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", body), deps);
+    expect(third.status).toBe(500);
+    expect(fulfilmentCalls).toBe(3);
+    expect(await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } })).toHaveLength(0);
+  });
+
   it("параллельные webhook: оба 200, WebhookEvent создан один раз", async () => {
     const user = await createUser(`wh-par-${Date.now()}@example.com`);
     const order = await makeOrder({ userId: user.id });
@@ -389,14 +645,32 @@ describe("webhook", () => {
 
     const [r1, r2] = await Promise.all([
       handleWebhook(req("/api/payments/yookassa/webhook", "POST", webhookBody), whDeps),
-      handleWebhook(req("/api/payments/yookassa/webhook", "POST", webhookBody), whDeps),
+      handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+        ...webhookBody,
+        event_id: `${eventId}-second`,
+      }), whDeps),
     ]);
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
     expect(fulfilmentCalls).toBe(1);
 
-    const events = await db.webhookEvent.findMany({ where: { id: `yookassa:${eventId}` } });
+    const events = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } });
     expect(events).toHaveLength(1);
+  });
+
+  it("неизвестный локальный платёж → 404", async () => {
+    const provider = new FakeYooKassaProvider();
+    const externalId = `fake-ext-unknown-${Date.now()}`;
+    provider.payments.set(externalId, {
+      status: "succeeded", amountMinor: 119900, currency: "RUB",
+      metadata: { orderId: "unknown-order", paymentAttemptId: "unknown-attempt" },
+    });
+
+    const res = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.succeeded", object: { id: externalId },
+    }), { db, paymentProvider: provider, fulfilment: async () => {} });
+
+    expect(res.status).toBe(404);
   });
 
   it("неверная сумма → 400", async () => {
@@ -433,6 +707,29 @@ describe("webhook", () => {
 
     const paidOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(paidOrder.status).not.toBe("PAID");
+  });
+
+  it("неверная валюта → 400", async () => {
+    const user = await createUser(`wh-currency-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+    const checkoutRes = await handleCheckout(
+      req("/api/orders/checkout", "POST"),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft({ ...order, status: "PREVIEW_READY" }) },
+    );
+    const { paymentId } = (await checkoutRes.json()) as { paymentId: string };
+    createdPayments.push(paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    provider.simulateSuccess(payment.externalId);
+    provider.simulateCurrency(payment.externalId, "USD");
+
+    const res = await handleWebhook(req("/api/payments/yookassa/webhook", "POST", {
+      event: "payment.succeeded", object: { id: payment.externalId },
+    }), { db, paymentProvider: provider, fulfilment: async () => {} });
+
+    expect(res.status).toBe(400);
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PAYMENT_PENDING");
   });
 
   it("чужой платёж (metadata.orderId mismatch) → 400", async () => {
@@ -509,7 +806,7 @@ describe("webhook", () => {
     const paidOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(paidOrder.status).toBe("PAID");
 
-    const eventsBefore = await db.webhookEvent.findMany({ where: { id: `yookassa:${eventId}` } });
+    const eventsBefore = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } });
     expect(eventsBefore).toHaveLength(0);
 
     shouldFail = false;
@@ -519,7 +816,7 @@ describe("webhook", () => {
     );
     expect(second.status).toBe(200);
 
-    const eventsAfter = await db.webhookEvent.findMany({ where: { id: `yookassa:${eventId}` } });
+    const eventsAfter = await db.webhookEvent.findMany({ where: { id: `yookassa:${payment.externalId}` } });
     expect(eventsAfter).toHaveLength(1);
   });
 });

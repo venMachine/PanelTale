@@ -1,5 +1,9 @@
 import { env } from "../env";
 
+export function isValidYooKassaPaymentId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
+}
+
 export interface YooKassaPaymentProvider {
   createPayment(params: {
     idempotencyKey: string;
@@ -88,7 +92,7 @@ export class ProductionYooKassaProvider implements YooKassaPaymentProvider {
     currency: string;
     metadata: { orderId: string; paymentAttemptId: string };
   }> {
-    const response = await fetch(`${this.baseUrl}/payments/${externalId}`, {
+    const response = await fetch(`${this.baseUrl}/payments/${encodeURIComponent(externalId)}`, {
       headers: { Authorization: this.authHeader },
     });
 
