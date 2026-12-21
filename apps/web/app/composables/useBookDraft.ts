@@ -138,7 +138,7 @@ export function useBookDraft() {
       if (!watchScope) watchScope = effectScope(true);
       watchScope.run(() => {
         watch(state as DraftState, scheduleSync, { deep: true });
-        watch([occasionId, styleId, pageCount, format], () => scheduleSync());
+        watch([occasionId, styleId, pageCount], () => scheduleSync());
       });
     } else {
       state = reactive(state) as DraftState;
@@ -515,13 +515,14 @@ export function useBookDraft() {
     }
   }
 
-  async function checkout() {
+  async function checkout(productKind: "PRINT" | "DIGITAL") {
     await refreshMe();
     const ref = await ensureRef();
     const res = await fetch(`${apiBase}/api/orders/${ref.id}/checkout`, {
       method: "POST",
       credentials: "include",
-      headers: authHeaders(ref),
+      headers: { "content-type": "application/json", ...authHeaders(ref) },
+      body: JSON.stringify({ productKind }),
     });
     const data = await res.json() as { confirmationUrl?: string; error?: string };
     if (!res.ok || !data.confirmationUrl) throw new Error(data.error ?? "checkout failed");

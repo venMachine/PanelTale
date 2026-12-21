@@ -121,7 +121,7 @@ async function onCheckout() {
   checkoutPending.value = true;
   checkoutError.value = "";
   try {
-    window.location.href = await checkout();
+    window.location.href = await checkout(selectedFormat.value === "print" ? "PRINT" : "DIGITAL");
   } catch (error) {
     checkoutError.value = error instanceof Error ? error.message : "checkout failed";
   } finally {

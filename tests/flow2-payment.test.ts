@@ -235,6 +235,67 @@ describe("checkout", () => {
     expect(updatedOrder.status).toBe("PAYMENT_PENDING");
   });
 
+  it("T-03 PRINT order switches to selected DIGITAL and charges the shared digital price", async () => {
+    const user = await createUser(`checkout-format-digital-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id, productKind: "PRINT" });
+    const provider = new FakeYooKassaProvider();
+
+    const res = await handleCheckout(
+      req("/api/orders/checkout", "POST", { productKind: "DIGITAL" }),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as { paymentId: string };
+    createdPayments.push(body.paymentId);
+    const payment = await db.payment.findUniqueOrThrow({ where: { id: body.paymentId } });
+    expect(payment.amountMinor).toBe(119900);
+    const updatedOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(updatedOrder).toMatchObject({ status: "PAYMENT_PENDING", productKind: "DIGITAL" });
+  });
+
+  it("T-03 rejects an invalid selected format with 400 before creating a payment", async () => {
+    const user = await createUser(`checkout-format-invalid-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id });
+    const provider = new FakeYooKassaProvider();
+
+    const res = await handleCheckout(
+      req("/api/orders/checkout", "POST", { productKind: "PDF" }),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(provider.createCalls).toBe(0);
+    expect(await db.payment.findMany({ where: { orderId: order.id } })).toHaveLength(0);
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      status: "PREVIEW_READY",
+      productKind: "DIGITAL",
+    });
+  });
+
+  it("T-03 rejects selected PRINT when the order region forbids it", async () => {
+    const user = await createUser(`checkout-format-forbidden-${Date.now()}@example.com`);
+    const order = await makeOrder({ userId: user.id, locale: "en", dialogLocale: "en" });
+    const provider = new FakeYooKassaProvider();
+
+    const res = await handleCheckout(
+      req("/api/orders/checkout", "POST", { productKind: "PRINT" }),
+      { params: Promise.resolve({ id: order.id }) },
+      { db, paymentProvider: provider, requireUser: fakeRequireUser(user), requireDraft: fakeRequireDraft(order) },
+    );
+
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    expect(provider.createCalls).toBe(0);
+    expect(await db.payment.findMany({ where: { orderId: order.id } })).toHaveLength(0);
+    expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({
+      status: "PREVIEW_READY",
+      productKind: "DIGITAL",
+    });
+  });
+
   it("T-02 повторный checkout возвращает confirmationUrl живого pending без нового платежа", async () => {
     const user = await createUser(`checkout-two-${Date.now()}@example.com`);
     const order = await makeOrder({ userId: user.id });
