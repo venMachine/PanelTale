@@ -10,6 +10,7 @@ let GET_DRAFT: typeof import("../src/app/api/drafts/[id]/route").GET;
 let db: typeof import("../src/lib/db").db;
 let printEnabledByDefault: () => boolean;
 const createdOrderIds: string[] = [];
+const originalGuestLimit = process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
 
 function jsonReq(url: string, method: string, body: unknown, token?: string) {
   return new Request(`http://test.local${url}`, {
@@ -30,6 +31,7 @@ async function createDraft(productKind: "DIGITAL" | "PRINT") {
 }
 
 beforeAll(async () => {
+  process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = "1000";
   ({ POST: POST_DRAFT } = await import("../src/app/api/drafts/route"));
   ({ GET: GET_DRAFT } = await import("../src/app/api/drafts/[id]/route"));
   ({ db } = await import("../src/lib/db"));
@@ -39,7 +41,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const id of createdOrderIds) await db.order.delete({ where: { id } }).catch(() => {});
+  await db.$executeRaw`DELETE FROM "GuestDraftQuota" WHERE subject = 'ip:unknown'`;
   await db.$disconnect();
+  if (originalGuestLimit === undefined) delete process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
+  else process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = originalGuestLimit;
   if (previousPrintEnabled === undefined) delete process.env.PRINT_ENABLED;
   else process.env.PRINT_ENABLED = previousPrintEnabled;
 });

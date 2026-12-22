@@ -87,7 +87,7 @@ export async function getBoss(): Promise<PgBoss> {
 export async function enqueue(
   name: QueueName,
   data: object,
-  opts: { singletonKey?: string; retryLimit?: number; expireInSeconds?: number } = {},
+  opts: { id?: string; singletonKey?: string; retryLimit?: number; expireInSeconds?: number } = {},
 ) {
   const b = await getBoss();
   return b.send(name, data, opts);

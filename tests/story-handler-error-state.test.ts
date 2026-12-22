@@ -19,7 +19,7 @@ describe("handleStory terminal-state ownership (Prisma)", () => {
   it("does not overwrite a newer story_ready revision when a stale worker fails", async () => {
     const snapshot = {
       flowVersion: 2,
-      status: "writing_story",
+      status: "queued",
       attempts: 1,
       revision: 1,
       title: null,
@@ -78,7 +78,7 @@ describe("handleStory terminal-state ownership (Prisma)", () => {
   it("persists story_error for the current snapshot owner and rethrows the original error", async () => {
     const snapshot = {
       flowVersion: 2,
-      status: "writing_story",
+      status: "queued",
       attempts: 3,
       revision: 3,
       title: null,

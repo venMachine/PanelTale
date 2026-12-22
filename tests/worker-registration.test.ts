@@ -72,7 +72,15 @@ describe("registerFlow2Handlers", () => {
     const boss = fakeBoss();
     const deps = fakeDeps();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    deps.db = { order: { updateMany } } as unknown as Flow2WorkerDeps["db"];
+    deps.db = {
+      order: {
+        findUnique: vi.fn().mockResolvedValue({
+          previewStep: "cover",
+          storyJson: { flowVersion: 2, status: "story_ready" },
+        }),
+        updateMany,
+      },
+    } as unknown as Flow2WorkerDeps["db"];
     deps.runCover = vi.fn().mockRejectedValue(new Error("cover exploded")) as unknown as Flow2WorkerDeps["runCover"];
     await registerFlow2Handlers(boss as never, deps);
 
@@ -168,7 +176,7 @@ describe("handleStory (unit)", () => {
           pageCount: 4,
           locale: "ru",
           characters: [],
-          storyJson: { flowVersion: 2, status: "writing_story", revision: 2 },
+          storyJson: { flowVersion: 2, status: "queued", revision: 2 },
         }),
         updateMany: vi.fn().mockRejectedValue(persistence),
       },

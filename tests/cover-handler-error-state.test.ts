@@ -5,7 +5,15 @@ describe("flow2 cover handler", () => {
   it("marks the preview as retryable error when the job throws", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const deps = {
-      db: { order: { updateMany } },
+      db: {
+        order: {
+          findUnique: vi.fn().mockResolvedValue({
+            previewStep: "cover",
+            storyJson: { flowVersion: 2, status: "story_ready" },
+          }),
+          updateMany,
+        },
+      },
       runCover: vi.fn().mockRejectedValue(new Error("boom")),
       runStory: vi.fn(),
       runFull: vi.fn(),
@@ -22,7 +30,15 @@ describe("flow2 cover handler", () => {
   it("rejects a cover_error result after keeping previewStep=error", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const deps = {
-      db: { order: { updateMany } },
+      db: {
+        order: {
+          findUnique: vi.fn().mockResolvedValue({
+            previewStep: "cover",
+            storyJson: { flowVersion: 2, status: "story_ready" },
+          }),
+          updateMany,
+        },
+      },
       runCover: vi.fn().mockResolvedValue({
         status: "cover_error",
         revision: 1,
@@ -45,7 +61,15 @@ describe("flow2 cover handler", () => {
     const original = new Error("cover provider failed");
     const persistence = new Error("cover terminal write failed");
     const deps = {
-      db: { order: { updateMany: vi.fn().mockRejectedValue(persistence) } },
+      db: {
+        order: {
+          findUnique: vi.fn().mockResolvedValue({
+            previewStep: "cover",
+            storyJson: { flowVersion: 2, status: "story_ready" },
+          }),
+          updateMany: vi.fn().mockRejectedValue(persistence),
+        },
+      },
       runCover: vi.fn().mockRejectedValue(original),
       runStory: vi.fn(),
       runFull: vi.fn(),

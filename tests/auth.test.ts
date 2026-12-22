@@ -28,6 +28,7 @@ const createdUsers: string[] = [];
 const createdOrders: string[] = [];
 const testEmail = `user-${Date.now()}@example.com`;
 const otherEmail = `other-${Date.now()}@example.com`;
+const originalGuestLimit = process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
 
 function req(url: string, method: string, body?: unknown, headers: Record<string, string> = {}) {
   return new Request(`${BASE}${url}`, {
@@ -66,6 +67,7 @@ async function loginAs(email: string) {
 }
 
 beforeAll(async () => {
+  process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = "1000";
   ({ POST: POST_LOGIN } = await import("../src/app/api/auth/login/route"));
   ({ POST: POST_VERIFY } = await import("../src/app/api/auth/verify/route"));
   ({ POST: POST_LOGOUT } = await import("../src/app/api/auth/logout/route"));
@@ -81,8 +83,11 @@ afterAll(async () => {
   for (const id of createdOrders) await db.order.delete({ where: { id } }).catch(() => {});
   for (const id of createdUsers) await db.user.delete({ where: { id } }).catch(() => {});
   await db.loginToken.deleteMany({ where: { email: { in: [testEmail, otherEmail] } } });
+  await db.$executeRaw`DELETE FROM "GuestDraftQuota" WHERE subject = 'ip:unknown'`;
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
+  if (originalGuestLimit === undefined) delete process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
+  else process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = originalGuestLimit;
 });
 
 describe("вход по ссылке", () => {

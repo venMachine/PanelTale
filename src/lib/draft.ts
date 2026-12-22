@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "./db";
 import { env } from "./env";
@@ -65,8 +66,11 @@ export class DraftError extends Error {
 
 export const MAX_SAVED_DRAFTS = 3;
 
-export async function assertSavedDraftCapacity(userId: string) {
-  const count = await db.order.count({
+export async function assertSavedDraftCapacity(
+  userId: string,
+  client: Pick<Prisma.TransactionClient, "order"> = db,
+): Promise<void> {
+  const count = await client.order.count({
     where: {
       userId,
       status: "DRAFT",

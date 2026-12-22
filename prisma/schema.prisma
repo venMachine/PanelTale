@@ -289,6 +289,42 @@ model PreviewQuota {
   @@index([subject, createdAt])
 }
 
+// Лимит запусков генерации сюжета (rolling 30 дней)
+model StoryQuota {
+  id        String   @id @default(cuid())
+  subject   String // ip:1.2.3.4 | user:xxx
+  createdAt DateTime @default(now())
+
+  @@index([subject, createdAt])
+}
+
+// Неизменяемый журнал гостевых черновиков; не зависит от жизненного цикла Order
+model GuestDraftQuota {
+  id        String   @id @default(cuid())
+  subject   String // ip:1.2.3.4
+  createdAt DateTime @default(now())
+
+  @@index([subject, createdAt])
+}
+
+// Транзакционная постановка story/cover job: at-least-once delivery через relay
+model JobOutbox {
+  id              String    @id @default(uuid())
+  queue           String
+  payload         Json
+  singletonKey    String?
+  retryLimit      Int       @default(0)
+  expireInSeconds Int?
+  status          String    @default("pending") // pending | sent
+  jobId           String?
+  attempts        Int       @default(0)
+  lastError       String?
+  createdAt       DateTime  @default(now())
+  sentAt          DateTime?
+
+  @@index([status, createdAt])
+}
+
 // Флаги уже отправленных уведомлений (например, порог дохода самозанятого)
 model AlertSent {
   key    String   @id // npd-2000000-2026

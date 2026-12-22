@@ -1,14 +1,24 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  lifecycleStop: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  const outboxController = { stop: vi.fn() };
+  return {
+    lifecycleStop: vi.fn(),
+    outboxController,
+    startOutboxRelay: vi.fn(),
+    lifecycleControllers: [] as unknown[],
+  };
+});
 
 vi.mock("../src/lib/queue", () => ({
   getBoss: vi.fn(async () => ({ stop: vi.fn() })),
   QUEUES: { story: "book.story", cover: "book.cover", fullBook: "book.full" },
 }));
 vi.mock("../src/lib/db", () => ({ db: {} }));
+vi.mock("../src/lib/job-outbox", () => ({
+  flushJobOutbox: vi.fn(),
+  startJobOutboxRelay: mocks.startOutboxRelay,
+}));
 vi.mock("../src/lib/flow2/worker-handlers", () => ({
   registerFlow2Handlers: vi.fn(async () => {}),
 }));
@@ -37,14 +47,24 @@ vi.mock("../src/lib/worker-lifecycle", () => ({
     release(): void {}
     snapshot(): unknown[] { return []; }
   },
-  createWorkerLifecycle: vi.fn(() => ({ stop: mocks.lifecycleStop })),
+  createWorkerLifecycle: vi.fn((options: { controllers: unknown[] }) => {
+    mocks.lifecycleControllers = options.controllers;
+    return { stop: mocks.lifecycleStop };
+  }),
 }));
+
+beforeEach(() => {
+  mocks.startOutboxRelay.mockResolvedValue(mocks.outboxController);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.resetModules();
   mocks.lifecycleStop.mockReset();
+  mocks.startOutboxRelay.mockReset();
+  mocks.outboxController.stop.mockReset();
+  mocks.lifecycleControllers = [];
 });
 
 describe("T-08 fatal worker shutdown", () => {
@@ -78,6 +98,8 @@ describe("T-08 fatal worker shutdown", () => {
       "unhandledRejection",
       "uncaughtException",
     ]));
+    expect(mocks.startOutboxRelay).toHaveBeenCalledTimes(1);
+    expect(mocks.lifecycleControllers).toContain(mocks.outboxController);
 
     listeners.get("SIGINT")!();
     listeners.get("SIGTERM")!();

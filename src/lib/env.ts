@@ -68,9 +68,16 @@ const schema = z.object({
   SMARTCAPTCHA_SERVER_KEY: z.string().default(""),
   YANDEX_SMARTCAPTCHA_SECRET: z.string().default(""),
 
+  // Доверенный IP: имя одиночного заголовка, который nginx перезаписывает на каждом запросе.
+  // Пустое значение безопасно: клиентские X-Forwarded-For/X-Real-IP игнорируются, используется unknown.
+  TRUSTED_CLIENT_IP_HEADER: z.string().default(""),
+
   // Preview quota
   PREVIEW_QUOTA_IP_PER_MONTH: z.coerce.number().default(2),
   PREVIEW_QUOTA_USER_PER_MONTH: z.coerce.number().default(3),
+  STORY_QUOTA_IP_PER_MONTH: z.coerce.number().int().nonnegative().default(2),
+  STORY_QUOTA_USER_PER_MONTH: z.coerce.number().int().nonnegative().default(3),
+  GUEST_DRAFT_QUOTA_IP_PER_MONTH: z.coerce.number().int().nonnegative().default(3),
 
   // VLM QA
   FLOW2_VLM_MAX_RETRIES: z.coerce.number().default(1),

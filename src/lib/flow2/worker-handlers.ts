@@ -48,6 +48,16 @@ async function handleStory(data: StoryJobData, deps: Flow2WorkerDeps) {
       },
     });
     currentStoryJson = order.storyJson as Prisma.JsonValue | null;
+    if (
+      !order.storyJson ||
+      typeof order.storyJson !== "object" ||
+      Array.isArray(order.storyJson) ||
+      order.storyJson.flowVersion !== 2 ||
+      order.storyJson.revision !== data.revision ||
+      order.storyJson.status !== "queued"
+    ) {
+      return;
+    }
     if (!order.pageCount) throw new Error("pageCount is required");
     result = await deps.runStory(data.orderId, data.revision, {
       occasion: order.occasion,
@@ -105,6 +115,22 @@ async function handleStory(data: StoryJobData, deps: Flow2WorkerDeps) {
 }
 
 async function handleCover(data: CoverJobData, deps: Flow2WorkerDeps) {
+  const order = await deps.db.order.findUnique({
+    where: { id: data.orderId },
+    select: { previewStep: true, storyJson: true },
+  });
+  if (
+    !order ||
+    !["cover", "queued"].includes(order.previewStep ?? "") ||
+    !order.storyJson ||
+    typeof order.storyJson !== "object" ||
+    Array.isArray(order.storyJson) ||
+    order.storyJson.flowVersion !== 2 ||
+    order.storyJson.status !== "story_ready"
+  ) {
+    return;
+  }
+
   try {
     const result = await deps.runCover(data.orderId);
     if (result.status === "cover_error") {

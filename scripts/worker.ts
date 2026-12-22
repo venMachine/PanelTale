@@ -15,6 +15,7 @@ import { reconcilePendingPayments, schedulePaymentReconciliation } from "../src/
 import { reconcileStaleOrders, startStaleOrderReconciliation } from "../src/lib/flow2/recovery";
 import { ActiveFullGenerationClaims, createWorkerLifecycle } from "../src/lib/worker-lifecycle";
 import { installWorkerErrorHandlers, sanitizeWorkerErrorMessage } from "../src/lib/worker-error-handlers";
+import { flushJobOutbox, startJobOutboxRelay } from "../src/lib/job-outbox";
 
 async function main() {
   env();
@@ -30,6 +31,15 @@ async function main() {
   const recovery = await startStaleOrderReconciliation(
     () => reconcileStaleOrders(),
     { onError: (error) => console.error("[worker] stale-order reconcile error:", error) },
+  );
+  const outboxRelay = await startJobOutboxRelay(
+    () => flushJobOutbox(),
+    {
+      onError: (error) => console.error(
+        "[worker] job outbox relay error:",
+        sanitizeWorkerErrorMessage(error instanceof Error ? error.message : "unknown outbox relay error"),
+      ),
+    },
   );
   console.log("[worker] started, queues:", Object.values(QUEUES).join(", "));
 
@@ -59,6 +69,7 @@ async function main() {
     shutdownTimeoutMs: env().WORKER_SHUTDOWN_TIMEOUT_MS,
     controllers: [
       recovery,
+      outboxRelay,
       paymentReconciliation,
       { stop: async () => { clearInterval(deliveryTimer); await delivery; } },
     ],

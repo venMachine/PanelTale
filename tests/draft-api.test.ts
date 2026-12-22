@@ -20,6 +20,7 @@ const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-"));
 process.env.STORAGE_LOCAL_DIR = storageDir;
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-file-urls";
 const previousPrintEnabled = process.env.PRINT_ENABLED;
+const previousGuestDraftLimit = process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
 // The RU PRINT creation case below is the explicit opt-in path; T-04 has a separate disabled suite.
 process.env.PRINT_ENABLED = "true";
 
@@ -59,6 +60,7 @@ async function createDraft(body: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
+  process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = "1000";
   ({ POST: POST_DRAFT } = await import("../src/app/api/drafts/route"));
   ({ GET: GET_DRAFT, PATCH: PATCH_DRAFT } = await import("../src/app/api/drafts/[id]/route"));
   ({ POST: POST_PHOTO, PUT: PUT_PHOTO, DELETE: DELETE_PHOTO } = await import("../src/app/api/drafts/[id]/photos/route"));
@@ -71,10 +73,13 @@ afterAll(async () => {
   for (const id of createdOrderIds) {
     await db.order.delete({ where: { id } }).catch(() => {});
   }
+  await db.$executeRaw`DELETE FROM "GuestDraftQuota" WHERE subject = 'ip:198.51.100.130'`;
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
   if (previousPrintEnabled === undefined) delete process.env.PRINT_ENABLED;
   else process.env.PRINT_ENABLED = previousPrintEnabled;
+  if (previousGuestDraftLimit === undefined) delete process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
+  else process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = previousGuestDraftLimit;
 });
 
 async function draftWithHero() {
@@ -88,6 +93,31 @@ async function draftWithHero() {
 }
 
 describe("черновик", () => {
+  it("atomically limits parallel guest creation to three per trusted IP", async () => {
+    const originalHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+    const ip = "198.51.100.130";
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
+    process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = "3";
+    const request = () => new Request(`${BASE}/api/drafts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-nginx-client-ip": ip },
+      body: JSON.stringify({ locale: "ru", occasion: "birthday", styleId: "manga", pageCount: 100, productKind: "DIGITAL" }),
+    });
+
+    try {
+      const responses = await Promise.all(Array.from({ length: 4 }, () => POST_DRAFT(request())));
+      expect(responses.map((response) => response.status).sort()).toEqual([201, 201, 201, 429]);
+      const payloads = await Promise.all(responses.map((response) => response.json())) as Array<{ id?: string }>;
+      createdOrderIds.push(...payloads.flatMap((payload) => payload.id ? [payload.id] : []));
+      expect(await db.order.count({ where: { userId: null, clientIp: ip } })).toBe(3);
+    } finally {
+      if (originalHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+      else process.env.TRUSTED_CLIENT_IP_HEADER = originalHeader;
+      process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = "1000";
+      await db.order.deleteMany({ where: { userId: null, clientIp: ip } });
+    }
+  });
+
   it("создаёт черновик и обновляет без дубликатов героев", async () => {
     const res = await createDraft();
     expect(res.status).toBe(201);

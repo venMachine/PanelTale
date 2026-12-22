@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 
 const storageDir = mkdtempSync(path.join(tmpdir(), "pt-phase1-integration-"));
+const originalTrustedHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
 process.env.STORAGE_LOCAL_DIR = storageDir;
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-phase1-int";
 
@@ -80,6 +81,7 @@ async function makePaidWithCover(order: TestOrder) {
 }
 
 beforeAll(async () => {
+  process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
   ({ db } = await import("../src/lib/db"));
   ({ storage } = await import("../src/lib/storage"));
   const flow2 = await import("../src/lib/flow2");
@@ -97,12 +99,15 @@ afterAll(async () => {
     await db.generation.deleteMany({ where: { orderId: id } }).catch(() => {});
     await db.comicRevision.deleteMany({ where: { orderId: id } }).catch(() => {});
     await db.page.deleteMany({ where: { orderId: id } }).catch(() => {});
-    await db.previewQuota.deleteMany({ where: { subject: { startsWith: "ip:" } } }).catch(() => {});
     await db.$executeRaw`DELETE FROM pgboss.job WHERE data->>${"orderId"} = ${id}`.catch(() => {});
+    await db.jobOutbox.deleteMany({ where: { payload: { path: ["orderId"], equals: id } } });
     await db.order.delete({ where: { id } }).catch(() => {});
   }
+  await db.previewQuota.deleteMany({ where: { subject: { in: ["ip:1.2.3.4", "ip:5.6.7.8", "ip:9.8.7.6", "ip:198.51.100.101"] } } });
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
+  if (originalTrustedHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+  else process.env.TRUSTED_CLIENT_IP_HEADER = originalTrustedHeader;
 });
 
 describe("integration: VLM retry via runFlow2FullJob", () => {
@@ -250,6 +255,7 @@ describe("integration: preview quota", () => {
       method: "POST",
       headers: {
         "x-draft-token": order.guestToken,
+        "x-nginx-client-ip": ip,
         "x-forwarded-for": ip,
         "content-type": "application/json",
       },
@@ -280,6 +286,7 @@ describe("integration: preview quota", () => {
       method: "POST",
       headers: {
         "x-draft-token": order.guestToken,
+        "x-nginx-client-ip": ip,
         "x-forwarded-for": ip,
         "content-type": "application/json",
       },
@@ -307,7 +314,7 @@ describe("integration: preview quota", () => {
     process.env.PREVIEW_QUOTA_IP_PER_MONTH = "1";
     const requestFor = (order: TestOrder) => new Request("http://test.local", {
       method: "POST",
-      headers: { "x-draft-token": order.guestToken, "x-forwarded-for": "9.8.7.6", "content-type": "application/json" },
+      headers: { "x-draft-token": order.guestToken, "x-nginx-client-ip": "9.8.7.6", "x-forwarded-for": "9.8.7.6", "content-type": "application/json" },
       body: JSON.stringify({}),
     });
 
@@ -319,6 +326,40 @@ describe("integration: preview quota", () => {
     expect(responses.map((response) => response.status).sort()).toEqual([202, 429]);
     expect(await db.previewQuota.count({ where: { subject: "ip:9.8.7.6" } })).toBe(1);
     restoreEnv("PREVIEW_QUOTA_IP_PER_MONTH", origIpLimit);
+  });
+
+  it("spoofed X-Forwarded-For does not bypass the trusted-IP quota", async () => {
+    const order = await makeOrderWithStory();
+    const originalHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
+    const actualIp = "198.51.100.101";
+    const spoofedIps = ["203.0.113.101", "203.0.113.102"];
+    const requestFor = (spoofedIp: string) => new Request("http://test.local", {
+      method: "POST",
+      headers: {
+        "x-draft-token": order.guestToken,
+        "x-nginx-client-ip": actualIp,
+        "x-forwarded-for": spoofedIp,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    try {
+      const originalLimit = process.env.PREVIEW_QUOTA_IP_PER_MONTH;
+      process.env.PREVIEW_QUOTA_IP_PER_MONTH = "1";
+      const first = await previewPost(requestFor(spoofedIps[0]!), { params: Promise.resolve({ id: order.id }) });
+      expect(first.status).toBe(202);
+      await db.order.update({ where: { id: order.id }, data: { previewStep: "not_started", status: "DRAFT" } });
+      const second = await previewPost(requestFor(spoofedIps[1]!), { params: Promise.resolve({ id: order.id }) });
+      expect(second.status).toBe(429);
+      expect(await db.previewQuota.count({ where: { subject: `ip:${actualIp}` } })).toBe(1);
+      expect(await db.previewQuota.count({ where: { subject: { in: spoofedIps.map((ip) => `ip:${ip}`) } } })).toBe(0);
+      restoreEnv("PREVIEW_QUOTA_IP_PER_MONTH", originalLimit);
+    } finally {
+      restoreEnv("TRUSTED_CLIENT_IP_HEADER", originalHeader);
+      await db.previewQuota.deleteMany({ where: { subject: { in: [actualIp, ...spoofedIps].map((ip) => `ip:${ip}`) } } });
+    }
   });
 });
 
