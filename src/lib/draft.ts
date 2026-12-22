@@ -80,10 +80,14 @@ export async function assertSavedDraftCapacity(
   if (count >= MAX_SAVED_DRAFTS) throw new DraftError(429, "saved draft limit reached");
 }
 
-/** Готовый flow2-сюжет замораживает содержимое заказа до превью и оплаты. */
+/** Готовый или активно создающийся flow2-сюжет замораживает содержимое заказа. */
 export function assertDraftContentEditable(order: { storyJson?: unknown }) {
   const story = order.storyJson as { flowVersion?: number; status?: string } | null | undefined;
-  if (story?.flowVersion === 2 && story.status === "story_ready") {
+  if (story?.flowVersion !== 2) return;
+  if (["queued", "checking_model", "writing_story", "building_panels", "saving"].includes(story.status ?? "")) {
+    throw new DraftError(409, "story generation is active; content edits are locked");
+  }
+  if (story.status === "story_ready") {
     throw new DraftError(409, "order is locked after story generation");
   }
 }

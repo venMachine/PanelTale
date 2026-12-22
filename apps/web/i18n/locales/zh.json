@@ -135,6 +135,7 @@
       "wishes": "您的愿望",
       "wishesPlaceholder": "例如：我想要一个关于我们旅行中相识的故事，带点幽默，结尾有出人意料的转折",
       "generate": "创建故事",
+      "newDraft": "创建新草稿",
       "attemptsLeft": "剩余尝试次数：{count}",
       "progress": {
         "checking_model": "检查模型中…",
@@ -149,6 +150,7 @@
         "generateFailed": "无法创建故事（代码：{status}）。请重试。",
         "pollFailed": "无法获取状态，请尝试刷新页面。",
         "maxAttempts": "已达尝试次数上限。数据已保存。",
+        "timeout": "故事生成耗时过长。请刷新页面或创建新草稿。",
         "stale": "数据已更改。请重新生成故事以继续。",
         "noDraft": "未找到草稿。请返回上一步。"
       },

@@ -68,17 +68,12 @@ export async function POST(req: Request, ctx: Ctx) {
         where: { id: order.id },
         include: { characters: true, consents: true },
       });
-      assertDraftContentEditable(latest);
-
       const latestStory = (latest.storyJson ?? {}) as Partial<Flow2StoryJson>;
       const latestAnswers = (latest.storyAnswers ?? {}) as Record<string, unknown>;
       if (isActiveStory(latestStory)) {
-        await tx.order.update({
-          where: { id: latest.id },
-          data: { storyAnswers: { ...latestAnswers, wishes } },
-        });
         return { kind: "active", story: latestStory };
       }
+      assertDraftContentEditable(latest);
 
       assertPaidCallPreconditions(latest);
       const previousAttempts = latestStory.attempts ?? 0;

@@ -135,6 +135,7 @@
       "wishes": "Your wishes",
       "wishesPlaceholder": "For example: I want a story about how we met on a trip, with humour and an unexpected twist at the end",
       "generate": "Create story",
+      "newDraft": "Create a new draft",
       "attemptsLeft": "Attempts left: {count}",
       "progress": {
         "checking_model": "Checking model…",
@@ -149,6 +150,7 @@
         "generateFailed": "Could not create the story (code: {status}). Please try again.",
         "pollFailed": "Could not get the status. Try refreshing the page.",
         "maxAttempts": "Attempt limit reached. Your data is saved.",
+        "timeout": "Story generation took too long. Refresh the page or create a new draft.",
         "stale": "Your data has changed. Generate the story again to continue.",
         "noDraft": "Draft not found. Go back to the previous step."
       },
