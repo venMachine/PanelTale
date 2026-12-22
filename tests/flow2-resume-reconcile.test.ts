@@ -114,7 +114,7 @@ describe("T-07 explicit resume", () => {
     expect(resumed).toMatchObject({ status: "queued", revision, jobId: "resume-job-1" });
     expect(enqueue).toHaveBeenCalledTimes(1);
     const payload = enqueue.mock.calls[0]![0];
-    expect(payload).toEqual({ orderId: order.id, revision, mode: "resume", flowVersion: 2 });
+    expect(payload).toEqual({ orderId: order.id, revision, mode: "resume", flowVersion: 2, pageCount: 3 });
 
     const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
     await handleFull(payload, {
@@ -271,7 +271,7 @@ describe("T-07 explicit resume", () => {
 
     expect(result).toMatchObject({ status: "queued", revision });
     expect(enqueue).toHaveBeenCalledWith(
-      { orderId: order.id, revision, mode: "resume", flowVersion: 2 },
+      { orderId: order.id, revision, mode: "resume", flowVersion: 2, pageCount: 1 },
       { singletonKey: `full:${order.id}:${revision}:resume:1` },
     );
   });

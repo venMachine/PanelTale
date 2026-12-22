@@ -34,14 +34,17 @@ async function defaultHasActiveFullJob(orderId: string, revision: number): Promi
 }
 
 async function defaultFulfilment(orderId: string): Promise<void> {
-  const order = await defaultDb.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+  const order = await defaultDb.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true, pageCount: true } });
   if (order.status === "READY") return;
+  if (typeof order.pageCount !== "number" || !Number.isInteger(order.pageCount) || order.pageCount < 1) {
+    throw new Error("Cannot enqueue full generation without a valid pageCount");
+  }
   const revision = await defaultDb.comicRevision.findFirstOrThrow({
     where: { orderId, status: { in: ["cover_ready", "interrupted"] } },
     orderBy: { revision: "desc" },
     select: { revision: true },
   });
-  await enqueueFlow2FullComic({ orderId, revision: revision.revision, mode: "start", flowVersion: 2 });
+  await enqueueFlow2FullComic({ orderId, revision: revision.revision, mode: "start", flowVersion: 2, pageCount: order.pageCount });
 }
 
 function defaultDeps(): WebhookDeps {

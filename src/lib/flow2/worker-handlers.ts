@@ -5,6 +5,7 @@ import { runFlow2StoryJob } from "./runner";
 import { runFlow2CoverJob } from "./cover-job";
 import { runFlow2FullJob } from "./full-job";
 import { createFlow2Providers } from "./providers";
+import type { ActiveFullGenerationClaims } from "../worker-lifecycle";
 
 export interface Flow2WorkerDeps {
   db: PrismaClient;
@@ -125,14 +126,27 @@ async function handleCover(data: CoverJobData, deps: Flow2WorkerDeps) {
   }
 }
 
-async function handleFull(data: FullJobData, deps: Flow2WorkerDeps) {
+interface HandleFullOptions {
+  jobId: string;
+  activeFullClaims: ActiveFullGenerationClaims;
+}
+
+async function handleFull(data: FullJobData, deps: Flow2WorkerDeps, options?: HandleFullOptions) {
   if (data.flowVersion !== 2 || !data.revision || data.revision < 1) {
     console.warn("[worker] ignoring non-flow2 fullBook payload for order", data.orderId);
     return;
   }
-  const result = await deps.runFull(data.orderId, data.revision);
-  if (result?.status === "interrupted") {
-    throw new Error(result.reason ?? "Full generation interrupted");
+  try {
+    const result = options
+      ? await deps.runFull(data.orderId, data.revision, {
+        onClaim: (claim) => options.activeFullClaims.claim(options.jobId, claim),
+      })
+      : await deps.runFull(data.orderId, data.revision);
+    if (result?.status === "interrupted") {
+      throw new Error(result.reason ?? "Full generation interrupted");
+    }
+  } finally {
+    options?.activeFullClaims.release(options.jobId);
   }
 }
 
@@ -140,7 +154,11 @@ async function handleFull(data: FullJobData, deps: Flow2WorkerDeps) {
  * Регистрирует обработчики flow2 очередей (story, cover, fullBook).
  * Вынесено для тестируемости: тесты подменяют job-функции и БД.
  */
-export async function registerFlow2Handlers(boss: PgBoss, deps: Flow2WorkerDeps) {
+export async function registerFlow2Handlers(
+  boss: PgBoss,
+  deps: Flow2WorkerDeps,
+  options: { activeFullClaims?: ActiveFullGenerationClaims } = {},
+) {
   await boss.work(QUEUES.story, async ([job]) => {
     try {
       await handleStory(job.data as StoryJobData, deps);
@@ -159,7 +177,13 @@ export async function registerFlow2Handlers(boss: PgBoss, deps: Flow2WorkerDeps)
   });
   await boss.work(QUEUES.fullBook, async ([job]) => {
     try {
-      await handleFull(job.data as FullJobData, deps);
+      await handleFull(
+        job.data as FullJobData,
+        deps,
+        options.activeFullClaims
+          ? { jobId: job.id, activeFullClaims: options.activeFullClaims }
+          : undefined,
+      );
     } catch (err) {
       console.error("[worker] flow2 full failed:", err instanceof Error ? err.message.slice(0, 120) : err);
       throw err;

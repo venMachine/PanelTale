@@ -25,10 +25,17 @@ import type { VlmReviewer } from "./vlm-qa";
  * При успехе: assertComicRevisionComplete → photo-cleanup → revision/order READY.
  */
 
+export interface FullGenerationClaim {
+  orderId: string;
+  revision: number;
+  ownerToken: string;
+}
+
 export interface RunFlow2FullJobOptions {
   provider?: Flow2ImageProvider;
   vlmReviewer?: VlmReviewer;
   leaseTtlMs?: number;
+  onClaim?: (claim: FullGenerationClaim) => void | Promise<void>;
 }
 
 export interface Flow2FullJobResult {
@@ -68,6 +75,35 @@ function reasonOf(error: unknown): string {
   const stage = typeof diagnostics.stage === "string" && diagnostics.stage.length > 0 ? diagnostics.stage : undefined;
   const details = [code ? `code=${code}` : null, stage ? `stage=${stage}` : null].filter(Boolean).join(", ");
   return `${message}${details ? ` (${details})` : ""}`.slice(0, 500);
+}
+
+export async function interruptFlow2FullGeneration(
+  claim: FullGenerationClaim,
+  reason: string,
+): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    const updated = await tx.comicRevision.updateMany({
+      where: {
+        orderId: claim.orderId,
+        revision: claim.revision,
+        status: "running",
+        lockedBy: claim.ownerToken,
+      },
+      data: {
+        status: "interrupted",
+        errorReason: reason.slice(0, 500),
+        errorRequestId: null,
+        lockedBy: null,
+        lockedUntil: null,
+      },
+    });
+    if (updated.count !== 1) return false;
+    await tx.order.updateMany({
+      where: { id: claim.orderId, status: { in: ["PAID", "GENERATING"] } },
+      data: { status: "GENERATING" },
+    });
+    return true;
+  });
 }
 
 export async function runFlow2FullJob(
@@ -122,6 +158,7 @@ export async function runFlow2FullJob(
 
   let postProcessingStage: "pdf" | "cleanup" | "finalize" | null = null;
   try {
+    await options.onClaim?.({ orderId, revision, ownerToken });
     const provider = options.provider ?? createDefaultProvider(modelId);
     const leasedProvider: Flow2ImageProvider = {
       modelId: provider.modelId,

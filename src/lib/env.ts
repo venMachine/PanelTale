@@ -67,6 +67,11 @@ const schema = z.object({
 
   // VLM QA
   FLOW2_VLM_MAX_RETRIES: z.coerce.number().default(1),
+  FLOW2_STORY_EXPIRE_SECONDS: z.coerce.number().int().min(1).max(86_399).default(60 * 60),
+  FLOW2_COVER_EXPIRE_SECONDS: z.coerce.number().int().min(1).max(86_399).default(2 * 60 * 60),
+  FLOW2_FULL_EXPIRE_BASE_SECONDS: z.coerce.number().int().min(1).max(86_399).default(60 * 60),
+  FLOW2_FULL_EXPIRE_PER_PAGE_SECONDS: z.coerce.number().int().min(1).max(86_399).default(60 * 60),
+  WORKER_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(30_000),
   VLM_QA_REQUIRED: bool,
 
   // СДЭК

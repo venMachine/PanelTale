@@ -29,9 +29,12 @@ export async function resumeFullComic(orderId: string, deps: Partial<ResumeFullC
   const resumeNumber = counters[0]!.value;
   return database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`flow2:resume:${orderId}`}))`;
-    const order = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
+    const order = await tx.order.findUnique({ where: { id: orderId }, select: { status: true, pageCount: true } });
     if (order?.status !== "GENERATING") {
       throw new ResumeFullComicError("Only a GENERATING order can be resumed", 409, "INVALID_ORDER_STATUS");
+    }
+    if (typeof order.pageCount !== "number" || !Number.isInteger(order.pageCount) || order.pageCount < 1) {
+      throw new ResumeFullComicError("Current pageCount is invalid", 409, "INVALID_PAGE_COUNT");
     }
     const revision = await tx.comicRevision.findFirst({
       where: { orderId },
@@ -60,7 +63,7 @@ export async function resumeFullComic(orderId: string, deps: Partial<ResumeFullC
     if (liveJobs[0]) {
       return { status: "already_queued" as const, orderId, revision: revision.revision, jobId: liveJobs[0].id };
     }
-    const payload = { orderId, revision: revision.revision, mode: "resume" as const, flowVersion: 2 as const };
+    const payload = { orderId, revision: revision.revision, mode: "resume" as const, flowVersion: 2 as const, pageCount: order.pageCount };
     const jobId = await enqueue(payload, {
       singletonKey: `full:${orderId}:${revision.revision}:resume:${resumeNumber}`,
     });

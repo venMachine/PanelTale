@@ -14,6 +14,7 @@ let runFlow2FullJob: typeof import("../src/lib/flow2").runFlow2FullJob;
 let FakeFlow2StoryProvider: typeof import("../src/lib/flow2").FakeFlow2StoryProvider;
 let FakeFlow2ImageProvider: typeof import("../src/lib/flow2").FakeFlow2ImageProvider;
 let handleFull: typeof import("../src/lib/flow2/worker-handlers").handleFull;
+let interruptFlow2FullGeneration: typeof import("../src/lib/flow2/full-job").interruptFlow2FullGeneration;
 
 const createdOrders: string[] = [];
 
@@ -68,6 +69,7 @@ beforeAll(async () => {
   FakeFlow2StoryProvider = flow2.FakeFlow2StoryProvider;
   FakeFlow2ImageProvider = flow2.FakeFlow2ImageProvider;
   ({ handleFull } = await import("../src/lib/flow2/worker-handlers"));
+  ({ interruptFlow2FullGeneration } = await import("../src/lib/flow2/full-job"));
 });
 
 afterAll(async () => {
@@ -573,5 +575,103 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.lockedUntil).toEqual(replacementExpiry);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
     expect(await db.generation.count({ where: { orderId: order.id, kind: "PANEL" } })).toBe(0);
+  });
+});
+
+describe("T-08 owner-safe full-generation shutdown", () => {
+  it("awaits a rejected post-claim shutdown path before any paid provider call", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+    const shutdownFailure = new Error("late-claim shutdown interruption failed");
+    const rejectedPostClaim = Promise.reject(shutdownFailure);
+    void rejectedPostClaim.catch(() => {});
+
+    const result = await runFlow2FullJob(order.id, revision, {
+      provider,
+      onClaim: () => rejectedPostClaim,
+    });
+
+    expect(result).toMatchObject({ status: "interrupted" });
+    expect(result.reason).toContain("late-claim shutdown interruption failed");
+    expect(provider.calls).toBe(0);
+    expect(await db.generation.count({
+      where: { orderId: order.id, kind: "PANEL" },
+    })).toBe(0);
+    expect(await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    })).toMatchObject({ status: "interrupted", lockedBy: null, lockedUntil: null });
+  });
+
+  it("reports the claimed owner token to the worker lifecycle", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const onClaim = vi.fn();
+
+    const result = await runFlow2FullJob(order.id, revision, {
+      provider: new FakeFlow2ImageProvider("gpt-image-2.6-sunburst"),
+      onClaim,
+    });
+
+    expect(result.status).toBe("ready");
+    expect(onClaim).toHaveBeenCalledWith({
+      orderId: order.id,
+      revision,
+      ownerToken: expect.any(String),
+    });
+  });
+
+  it("interrupts only the claimed owner and leaves an explicitly resumable revision", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    await db.comicRevision.update({
+      where: { orderId_revision: { orderId: order.id, revision } },
+      data: { status: "running", lockedBy: "shutdown-owner", lockedUntil: new Date(Date.now() + 60_000) },
+    });
+
+    await expect(interruptFlow2FullGeneration({
+      orderId: order.id,
+      revision,
+      ownerToken: "shutdown-owner",
+    }, "worker_shutdown_timeout")).resolves.toBe(true);
+
+    const stored = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(stored).toMatchObject({
+      status: "interrupted",
+      errorReason: "worker_shutdown_timeout",
+      lockedBy: null,
+      lockedUntil: null,
+    });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
+
+    const { resumeFullComic } = await import("../src/lib/flow2/recovery");
+    const enqueue = vi.fn().mockResolvedValue("explicit-resume-job");
+    await expect(resumeFullComic(order.id, { db, enqueue })).resolves.toMatchObject({
+      status: "queued",
+      jobId: "explicit-resume-job",
+    });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not clobber a fresh replacement lease or its revision state", async () => {
+    const { order, revision } = await makePaidWithCover(1);
+    const replacementExpiry = new Date(Date.now() + 60_000);
+    await db.comicRevision.update({
+      where: { orderId_revision: { orderId: order.id, revision } },
+      data: { status: "running", lockedBy: "replacement-owner", lockedUntil: replacementExpiry },
+    });
+
+    await expect(interruptFlow2FullGeneration({
+      orderId: order.id,
+      revision,
+      ownerToken: "old-shutdown-owner",
+    }, "worker_shutdown_timeout")).resolves.toBe(false);
+
+    const stored = await db.comicRevision.findUniqueOrThrow({
+      where: { orderId_revision: { orderId: order.id, revision } },
+    });
+    expect(stored.status).toBe("running");
+    expect(stored.lockedBy).toBe("replacement-owner");
+    expect(stored.lockedUntil).toEqual(replacementExpiry);
+    expect(stored.errorReason).not.toBe("worker_shutdown_timeout");
   });
 });

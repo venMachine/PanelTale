@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { registerFlow2Handlers, handleStory, handleFull, type Flow2WorkerDeps } from "../src/lib/flow2/worker-handlers";
 import { QUEUES } from "../src/lib/queue";
+import { ActiveFullGenerationClaims } from "../src/lib/worker-lifecycle";
 
 type WorkHandler = (jobs: Array<{ data: unknown }>) => Promise<void>;
 
@@ -317,5 +318,30 @@ describe("handleFull (unit)", () => {
     const deps = fakeDeps();
     await handleFull({ orderId: "x", revision: 1, mode: "start", flowVersion: 2 }, deps);
     expect(deps.runFull).toHaveBeenCalledWith("x", 1);
+  });
+
+  it("tracks the claimed full owner only while handleFull is active", async () => {
+    const deps = fakeDeps();
+    const activeFullClaims = new ActiveFullGenerationClaims();
+    const claim = { orderId: "x", revision: 1, ownerToken: "owner-x" };
+    let activeDuringRun = 0;
+    deps.runFull = vi.fn(async (
+      _orderId: string,
+      _revision: number,
+      options?: { onClaim?: (value: typeof claim) => void },
+    ) => {
+      options?.onClaim?.(claim);
+      activeDuringRun = activeFullClaims.snapshot().length;
+      return { status: "ready" as const, revision: 1, modelId: "fake" };
+    }) as unknown as Flow2WorkerDeps["runFull"];
+
+    await handleFull(
+      { orderId: "x", revision: 1, mode: "start", flowVersion: 2 },
+      deps,
+      { jobId: "job-x", activeFullClaims },
+    );
+
+    expect(activeDuringRun).toBe(1);
+    expect(activeFullClaims.snapshot()).toEqual([]);
   });
 });

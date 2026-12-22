@@ -13,16 +13,19 @@ import { createTelegramAdapter, deliverPendingAdminEvents } from "../src/lib/adm
 import { env } from "../src/lib/env";
 import { reconcilePendingPayments, schedulePaymentReconciliation } from "../src/lib/flow2/webhook-handler";
 import { reconcileStaleOrders, startStaleOrderReconciliation } from "../src/lib/flow2/recovery";
+import { ActiveFullGenerationClaims, createWorkerLifecycle } from "../src/lib/worker-lifecycle";
+import { installWorkerErrorHandlers, sanitizeWorkerErrorMessage } from "../src/lib/worker-error-handlers";
 
 async function main() {
   const boss = await getBoss();
+  const activeFullClaims = new ActiveFullGenerationClaims();
   await registerFlow2Handlers(boss, {
     db,
     runStory: runFlow2StoryJob,
     runCover: runFlow2CoverJob,
     runFull: runFlow2FullJob,
     createProviders: createFlow2Providers,
-  });
+  }, { activeFullClaims });
   const recovery = await startStaleOrderReconciliation(
     () => reconcileStaleOrders(),
     { onError: (error) => console.error("[worker] stale-order reconcile error:", error) },
@@ -49,19 +52,47 @@ async function main() {
     }),
   );
 
-  const stop = async () => {
-    clearInterval(deliveryTimer);
-    await recovery.stop();
-    await paymentReconciliation.stop();
-    await delivery;
-    await boss.stop({ graceful: true });
-    process.exit(0);
+  const lifecycle = createWorkerLifecycle({
+    boss,
+    activeFullClaims,
+    shutdownTimeoutMs: env().WORKER_SHUTDOWN_TIMEOUT_MS,
+    controllers: [
+      recovery,
+      paymentReconciliation,
+      { stop: async () => { clearInterval(deliveryTimer); await delivery; } },
+    ],
+  });
+  let shutdownStarted = false;
+  let fatalShutdown = false;
+  const shutdown = async (reason: string, exitCode: number) => {
+    if (exitCode !== 0) fatalShutdown = true;
+    if (shutdownStarted) return;
+    shutdownStarted = true;
+    try {
+      const result = await lifecycle.stop();
+      console.log(JSON.stringify({ event: "worker.stopped", reason, ...result }));
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "worker.shutdown_error",
+        error: sanitizeWorkerErrorMessage(error instanceof Error ? error.message : "unknown shutdown error"),
+      }));
+      exitCode = 1;
+    } finally {
+      process.exit(fatalShutdown ? 1 : exitCode);
+    }
   };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  installWorkerErrorHandlers({
+    logger: (entry) => console.error(JSON.stringify(entry)),
+    onFatal: (event) => shutdown(event, 1),
+  });
+  process.on("SIGINT", () => { void shutdown("SIGINT", 0); });
+  process.on("SIGTERM", () => { void shutdown("SIGTERM", 0); });
 }
 
-main().catch((e) => {
-  console.error(e);
+main().catch((error) => {
+  console.error(JSON.stringify({
+    event: "worker.startup_error",
+    error: sanitizeWorkerErrorMessage(error instanceof Error ? error.message : "unknown startup error"),
+  }));
   process.exit(1);
 });
