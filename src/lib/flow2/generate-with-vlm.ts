@@ -4,6 +4,7 @@ import { FakeFlow2ImageProvider } from "./image-provider";
 import { storeGeneratedPage, type StoredGeneratedPage } from "./render-page";
 import { runVlmQa, buildVlmPanelContext, type VlmReviewer, type VlmQaCostEntry } from "./vlm-qa";
 import { createAdminEvent } from "../admin-events";
+import { envFlagEnabled } from "../env";
 
 export type { VlmQaCostEntry } from "./vlm-qa";
 
@@ -77,7 +78,7 @@ export async function generateWithVlm(options: GenerateWithVlmOptions): Promise<
   const allVlmCosts: VlmQaCostEntry[] = [];
   let best: Candidate | null = null;
   let nextRetryInstruction: string | undefined;
-  const shouldRunVlm = vlmEnabled(options) || process.env.VLM_QA_REQUIRED === "1";
+  const shouldRunVlm = vlmEnabled(options) || envFlagEnabled(process.env.VLM_QA_REQUIRED);
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const prompt = nextRetryInstruction

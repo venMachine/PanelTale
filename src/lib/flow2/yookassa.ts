@@ -1,4 +1,4 @@
-import { env } from "../env";
+import { env, fakePaymentsAllowed } from "../env";
 
 export function isValidYooKassaPaymentId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
@@ -201,7 +201,11 @@ export class FakeYooKassaProvider implements YooKassaPaymentProvider {
 const fakeProvider = (globalThis as { __panelTaleFakeYooKassa?: FakeYooKassaProvider }).__panelTaleFakeYooKassa ??= new FakeYooKassaProvider();
 
 export function getFlow2PaymentProvider(): YooKassaPaymentProvider {
-  return process.env.PAYMENT_PROVIDER === "fake" ? fakeProvider : createProductionYooKassaProvider();
+  if (process.env.PAYMENT_PROVIDER === "fake") {
+    if (!fakePaymentsAllowed()) throw new Error("Fake payments are forbidden in production");
+    return fakeProvider;
+  }
+  return createProductionYooKassaProvider();
 }
 
 export function getFakeYooKassaProvider(): FakeYooKassaProvider {

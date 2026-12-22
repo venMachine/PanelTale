@@ -1,29 +1,17 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { env } from "./env";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { authSecret } from "./auth-secret";
 
 /**
  * Короткоживущая подпись на конкретный файл конкретного черновика.
  * Замена постоянному guestToken в URL файла: подпись не даёт доступа
  * к другим файлам и не позволяет изменять черновик.
  *
- * Секрет — AUTH_SECRET. В разработке без него используется случайный
- * секрет процесса на globalThis: Next dev загружает роуты в отдельных
- * module registry, поэтому модульная переменная даёт разные подписи.
- * После перезапуска backend подписи истекают, frontend получает свежие URL.
+ * Секрет — общий AUTH_SECRET; development fallback находится в auth-secret.ts.
  */
-const secretGlobal = globalThis as typeof globalThis & { __panelTaleFileSecret?: string };
-
-function secret(): string {
-  const configured = env().AUTH_SECRET;
-  if (configured) return configured;
-  if (!secretGlobal.__panelTaleFileSecret) secretGlobal.__panelTaleFileSecret = randomBytes(32).toString("hex");
-  return secretGlobal.__panelTaleFileSecret;
-}
-
 const DEFAULT_TTL_SEC = 3600;
 
 function sign(payload: string) {
-  return createHmac("sha256", secret()).update(payload).digest("hex");
+  return createHmac("sha256", authSecret()).update(payload).digest("hex");
 }
 
 export function signFileToken(orderId: string, key: string, ttlSec = DEFAULT_TTL_SEC) {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { db } from "../db";
+import { assertGenerationProviderAllowed } from "../env";
 import { keys, storage } from "../storage";
 import { buildFlow2PagePrompt, assertImagePromptClean } from "./image-prompts";
 import { loadFlow2ImageReferences, createFullJobImageProvider, FakeFlow2ImageProvider, type Flow2ImageProvider } from "./image-provider";
@@ -111,6 +112,10 @@ export async function runFlow2FullJob(
   revision: number,
   options: RunFlow2FullJobOptions = {},
 ): Promise<Flow2FullJobResult> {
+  assertGenerationProviderAllowed();
+  if (process.env.NODE_ENV === "production" && options.provider instanceof FakeFlow2ImageProvider) {
+    throw new Error("Fake generation is forbidden in production");
+  }
   const [order, revisionRow] = await Promise.all([
     db.order.findUniqueOrThrow({ where: { id: orderId }, include: { characters: true } }),
     db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } }),

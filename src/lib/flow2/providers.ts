@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { AITunnelError } from "../aitunnel";
+import { assertGenerationProviderAllowed } from "../env";
 import { chatJsonStreamOnce } from "../aitunnel-stream";
 import { parseComicScript, type ComicScript } from "../generation/script";
 import { normalizeComicScript } from "../generation/script-normalize";
@@ -135,6 +136,7 @@ export class FakeFlow2StoryProvider implements Flow2StoryProvider {
 }
 
 export function createFlow2Providers(options: Flow2ProviderOptions = {}): Flow2StoryProvider[] {
+  assertGenerationProviderAllowed();
   if (process.env.GENERATION_PROVIDER === "aitunnel") {
     return FLOW2_STORY_MODELS.map((modelId) => new AitunnelFlow2StoryProvider(modelId, options));
   }

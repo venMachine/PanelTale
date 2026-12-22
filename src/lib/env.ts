@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export function envFlagEnabled(value: string | undefined): boolean {
+  return value === "true" || value === "1";
+}
+
 /**
  * Все переменные окружения проекта. Единственный источник правды для .env.example.
  * Секреты только в .env, в код и логи не попадают.
@@ -7,7 +11,7 @@ import { z } from "zod";
 const bool = z
   .enum(["true", "false", "1", "0"])
   .default("false")
-  .transform((v) => v === "true" || v === "1");
+  .transform(envFlagEnabled);
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -15,9 +19,11 @@ const schema = z.object({
   // Публичный URL фронтенда (Nuxt): сюда ведут magic link и редиректы после входа
   WEB_URL: z.url().default("http://localhost:3210"),
   DATABASE_URL: z.string().min(1),
+  GENERATION_PROVIDER: z.enum(["test", "fake", "failing", "aitunnel"]).default("fake"),
 
   // AITunnel — единственный провайдер ИИ
   AITUNNEL_API_KEY: z.string().default(""),
+  AITUNNEL_LIVE: z.enum(["0", "1"]).default("0"),
   AITUNNEL_BASE_URL: z.url().default("https://api.aitunnel.ru/v1"),
   AITUNNEL_FALLBACK_BASE_URL: z.url().default("https://ru-api.aitunnel.ru/v1"),
   AITUNNEL_TEXT_MODEL: z.string().default("gpt-5-mini"),
@@ -44,6 +50,7 @@ const schema = z.object({
   MAIL_FROM: z.string().default(""),
 
   // ЮKassa (самозанятый: чеки уходят в «Мой налог» на стороне ЮKassa)
+  PAYMENT_PROVIDER: z.enum(["fake", "yookassa"]).default("yookassa"),
   YOOKASSA_SHOP_ID: z.string().default(""),
   YOOKASSA_SECRET_KEY: z.string().default(""),
 
@@ -99,13 +106,68 @@ const schema = z.object({
 
   // Админка
   ADMIN_EMAILS: z.string().default(""),
+}).superRefine((value, ctx) => {
+  if (value.NODE_ENV !== "production") return;
+
+  const required = (key: keyof typeof value, message = `${key} is required in production`) => {
+    if (!value[key]) ctx.addIssue({ code: "custom", path: [key], message });
+  };
+  const https = (key: "APP_URL" | "WEB_URL" | "S3_ENDPOINT") => {
+    if (!value[key].startsWith("https://")) {
+      ctx.addIssue({ code: "custom", path: [key], message: `${key} must use HTTPS in production` });
+    }
+  };
+
+  https("APP_URL");
+  https("WEB_URL");
+  if (value.AUTH_SECRET.length < 32) {
+    ctx.addIssue({ code: "custom", path: ["AUTH_SECRET"], message: "AUTH_SECRET must contain at least 32 characters in production" });
+  }
+  required("AITUNNEL_API_KEY");
+  if (value.GENERATION_PROVIDER !== "aitunnel") {
+    ctx.addIssue({ code: "custom", path: ["GENERATION_PROVIDER"], message: "Fake generation is forbidden in production" });
+  }
+  if (value.AITUNNEL_LIVE !== "1") {
+    ctx.addIssue({ code: "custom", path: ["AITUNNEL_LIVE"], message: "AITUNNEL_LIVE=1 is required in production" });
+  }
+  if (value.PAYMENT_PROVIDER !== "yookassa") {
+    ctx.addIssue({ code: "custom", path: ["PAYMENT_PROVIDER"], message: "Fake payments are forbidden in production" });
+  }
+  required("YOOKASSA_SHOP_ID");
+  required("YOOKASSA_SECRET_KEY");
+  required("SMTP_HOST");
+  required("SMTP_USER");
+  required("SMTP_PASSWORD");
+  required("MAIL_FROM");
+  if (value.STORAGE_DRIVER !== "s3") {
+    ctx.addIssue({ code: "custom", path: ["STORAGE_DRIVER"], message: "Private S3 storage is required in production" });
+  }
+  required("S3_ENDPOINT");
+  https("S3_ENDPOINT");
+  required("S3_BUCKET");
+  required("S3_ACCESS_KEY_ID");
+  required("S3_SECRET_ACCESS_KEY");
 });
 
 export type Env = z.infer<typeof schema>;
 
+export function parseEnv(source: NodeJS.ProcessEnv): Env {
+  return schema.parse(source);
+}
+
+export function fakePaymentsAllowed(source: NodeJS.ProcessEnv = process.env): boolean {
+  return source.NODE_ENV !== "production" && source.PAYMENT_PROVIDER === "fake";
+}
+
+export function assertGenerationProviderAllowed(source: NodeJS.ProcessEnv = process.env) {
+  if (source.NODE_ENV === "production" && source.GENERATION_PROVIDER !== "aitunnel") {
+    throw new Error("Fake generation is forbidden in production");
+  }
+}
+
 let cached: Env | null = null;
 
 export function env(): Env {
-  if (!cached) cached = schema.parse(process.env);
+  if (!cached) cached = parseEnv(process.env);
   return cached;
 }

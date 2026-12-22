@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { AITunnelError, generateImage } from "../aitunnel";
+import { assertGenerationProviderAllowed } from "../env";
 import { sniffImage } from "../image";
 import { storage } from "../storage";
 
@@ -166,6 +167,7 @@ export async function loadFlow2ImageReferences(order: { characters: Array<{ phot
 }
 
 export function createFlow2ImageProviders(options: { explicitStart?: boolean; quality?: Flow2ImageQuality } = {}): Flow2ImageProvider[] {
+  assertGenerationProviderAllowed();
   if (process.env.GENERATION_PROVIDER === "aitunnel") {
     return FLOW2_IMAGE_MODELS.map((modelId) => new AitunnelFlow2ImageProvider(modelId, options));
   }

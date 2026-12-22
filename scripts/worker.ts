@@ -17,6 +17,7 @@ import { ActiveFullGenerationClaims, createWorkerLifecycle } from "../src/lib/wo
 import { installWorkerErrorHandlers, sanitizeWorkerErrorMessage } from "../src/lib/worker-error-handlers";
 
 async function main() {
+  env();
   const boss = await getBoss();
   const activeFullClaims = new ActiveFullGenerationClaims();
   await registerFlow2Handlers(boss, {

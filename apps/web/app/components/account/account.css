@@ -875,6 +875,13 @@
   height: 100%;
   object-fit: cover;
 }
+.pt-account-order__cover-empty {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgb(28 31 54 / 0.16);
+  background: linear-gradient(145deg, rgb(255 255 255 / 0.55), rgb(28 31 54 / 0.08));
+}
 .pt-account-order__title-btn {
   display: inline-flex;
   align-items: center;

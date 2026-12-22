@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { chatJson, type ChatMessage } from "../aitunnel";
 import { createAdminEvent } from "../admin-events";
+import { envFlagEnabled } from "../env";
 import type { PanelRect, PanelScript } from "../generation/script";
 
 /**
@@ -100,7 +101,7 @@ function isVlmEnabled(hasMockReviewer: boolean): boolean {
 }
 
 function isVlmRequired(): boolean {
-  return process.env.VLM_QA_REQUIRED === "1";
+  return envFlagEnabled(process.env.VLM_QA_REQUIRED);
 }
 
 function toBase64DataUri(buffer: Buffer): string {

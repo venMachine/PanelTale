@@ -4,6 +4,7 @@ import { handleWebhook } from "./webhook-handler";
 import { db as defaultDb } from "../db";
 import { requireUser as defaultRequireUser, AuthError } from "../auth";
 import { json } from "../draft";
+import { fakePaymentsAllowed } from "../env";
 
 export interface FakeCompleteDeps {
   db: PrismaClient;
@@ -24,7 +25,7 @@ export async function handleFakeComplete(
   req: Request,
   deps?: Partial<FakeCompleteDeps>,
 ): Promise<Response> {
-  if (process.env.PAYMENT_PROVIDER !== "fake") {
+  if (!fakePaymentsAllowed()) {
     return json({ error: "not found" }, 404);
   }
 
