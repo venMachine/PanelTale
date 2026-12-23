@@ -1,5 +1,6 @@
 import type { GenerationKind, Prisma } from "@prisma/client";
 import { db } from "../db";
+import { writeStructuredLog, type StructuredLogger } from "../structured-log";
 
 export const GENERATION_SPEND_LIMIT_BASE_RUB = 2_000;
 export const GENERATION_SPEND_LIMIT_PER_PAGE_RUB = 60;
@@ -80,6 +81,7 @@ export interface OrderGenerationAttemptOptions {
   targetId?: string;
   requestMeta?: Record<string, unknown>;
   onCreated?: (generationId: string) => void;
+  logger?: StructuredLogger;
 }
 
 async function updateGenerationWithRetries(args: Prisma.GenerationUpdateArgs) {
@@ -188,6 +190,15 @@ export async function runOrderGenerationAttempt<T>(
   call: () => Promise<T>,
 ): Promise<T> {
   const attempt = options.attempt ?? 1;
+  const logger = options.logger ?? writeStructuredLog;
+  const logContext = {
+    orderId: options.orderId,
+    operation: options.kind as string,
+    attempt,
+    revision: options.revision,
+    modelId: options.model,
+    ...(options.pageNumber !== undefined ? { pageNumber: options.pageNumber } : {}),
+  };
   const baseMeta: Record<string, unknown> = {
     ...options.requestMeta,
     revision: options.revision,
@@ -277,12 +288,19 @@ export async function runOrderGenerationAttempt<T>(
     }, { maxWait: 30_000, timeout: 15 * 60_000 });
   } catch (error) {
     if (callCompleted) {
-      if (terminalError) throw terminalError;
-      console.error("Paid generation completed but its ledger lock transaction failed", error);
+      if (terminalError) {
+        logger({ level: "error", event: "generation.ledger_error", ...logContext, costRub: costOf(result), error: terminalError });
+        logger({ level: "info", event: "generation.completed", ...logContext, costRub: costOf(result) });
+        throw terminalError;
+      }
+      logger({ level: "error", event: "generation.ledger_error", ...logContext, error });
+      logger({ level: "info", event: "generation.completed", ...logContext, costRub: costOf(result) });
       return result;
     }
+    logger({ level: "error", event: "generation.failed", ...logContext, costRub: costOf(error), error });
     if (terminalError) throw terminalError;
     throw error;
   }
+  logger({ level: "info", event: "generation.completed", ...logContext, costRub: costOf(result) });
   return result;
 }

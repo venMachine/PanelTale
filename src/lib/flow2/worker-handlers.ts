@@ -6,6 +6,7 @@ import { runFlow2CoverJob } from "./cover-job";
 import { runFlow2FullJob } from "./full-job";
 import { createFlow2Providers } from "./providers";
 import type { ActiveFullGenerationClaims } from "../worker-lifecycle";
+import { writeStructuredLog, type StructuredLogger } from "../structured-log";
 
 export interface Flow2WorkerDeps {
   db: PrismaClient;
@@ -183,36 +184,57 @@ async function handleFull(data: FullJobData, deps: Flow2WorkerDeps, options?: Ha
 export async function registerFlow2Handlers(
   boss: PgBoss,
   deps: Flow2WorkerDeps,
-  options: { activeFullClaims?: ActiveFullGenerationClaims } = {},
+  options: { activeFullClaims?: ActiveFullGenerationClaims; logger?: StructuredLogger } = {},
 ) {
+  const logger = options.logger ?? writeStructuredLog;
+  const context = (job: { id: string; retryCount?: number }, orderId: string, operation: string, revision?: number) => ({
+    orderId,
+    jobId: job.id,
+    operation,
+    attempt: (job.retryCount ?? 0) + 1,
+    ...(revision !== undefined ? { revision } : {}),
+  });
+
   await boss.work(QUEUES.story, async ([job]) => {
+    const data = job.data as StoryJobData;
+    const base = context(job, data.orderId, QUEUES.story, data.revision);
+    logger({ level: "info", event: "job.started", ...base });
     try {
-      await handleStory(job.data as StoryJobData, deps);
-    } catch (err) {
-      console.error("[worker] flow2 story failed:", err instanceof Error ? err.message.slice(0, 120) : err);
-      throw err;
+      await handleStory(data, deps);
+      logger({ level: "info", event: "job.completed", ...base });
+    } catch (error) {
+      logger({ level: "error", event: "job.failed", ...base, error });
+      throw error;
     }
   });
   await boss.work(QUEUES.cover, async ([job]) => {
+    const data = job.data as CoverJobData;
+    const base = context(job, data.orderId, QUEUES.cover);
+    logger({ level: "info", event: "job.started", ...base });
     try {
-      await handleCover(job.data as CoverJobData, deps);
-    } catch (err) {
-      console.error("[worker] flow2 cover failed:", err instanceof Error ? err.message.slice(0, 120) : err);
-      throw err;
+      await handleCover(data, deps);
+      logger({ level: "info", event: "job.completed", ...base });
+    } catch (error) {
+      logger({ level: "error", event: "job.failed", ...base, error });
+      throw error;
     }
   });
   await boss.work(QUEUES.fullBook, async ([job]) => {
+    const data = job.data as FullJobData;
+    const base = context(job, data.orderId, QUEUES.fullBook, data.revision);
+    logger({ level: "info", event: "job.started", ...base });
     try {
       await handleFull(
-        job.data as FullJobData,
+        data,
         deps,
         options.activeFullClaims
           ? { jobId: job.id, activeFullClaims: options.activeFullClaims }
           : undefined,
       );
-    } catch (err) {
-      console.error("[worker] flow2 full failed:", err instanceof Error ? err.message.slice(0, 120) : err);
-      throw err;
+      logger({ level: "info", event: "job.completed", ...base });
+    } catch (error) {
+      logger({ level: "error", event: "job.failed", ...base, error });
+      throw error;
     }
   });
 }

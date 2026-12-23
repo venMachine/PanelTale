@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CSSProperties } from "vue";
 import { STYLES } from "~/data/catalog";
 import type Lenis from "lenis";
 const { t } = useI18n();
@@ -10,7 +11,7 @@ let lenis: Lenis | null = null;
 let cleanup: (() => void) | null = null;
 
 const weight = (index: number) => Math.max(0, 1 - Math.abs(progress.value * (STYLES.length - 1) - index));
-const sceneStyle = (index: number) => {
+const sceneStyle = (index: number): CSSProperties => {
   if (!cinematic.value) return {};
   const value = weight(index);
   return {

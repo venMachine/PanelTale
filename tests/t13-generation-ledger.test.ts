@@ -75,6 +75,83 @@ describe("T-13 generation ledger", () => {
     })).toBe(8000);
   });
 
+  it("emits a structured log with the final attempt cost", async () => {
+    const order = await makeOrder();
+    const logger = vi.fn();
+
+    await runOrderGenerationAttempt({
+      orderId: order.id,
+      kind: "TEXT_STORY",
+      model: "test-model",
+      revision: 2,
+      attempt: 3,
+      logger,
+    }, async () => ({ costRub: 3.25 }));
+
+    expect(logger).toHaveBeenCalledWith({
+      level: "info",
+      event: "generation.completed",
+      orderId: order.id,
+      operation: "TEXT_STORY",
+      attempt: 3,
+      revision: 2,
+      modelId: "test-model",
+      costRub: 3.25,
+    });
+  });
+
+  it("logs a paid success and its persistence error when the success receipt cannot be saved", async () => {
+    const order = await makeOrder();
+    const logger = vi.fn();
+    const persistenceError = new Error("persistent success receipt write failure");
+    const updateSpy = vi.spyOn(db.generation, "update").mockRejectedValue(persistenceError);
+    let rejection: unknown = null;
+
+    try {
+      try {
+        await runOrderGenerationAttempt({
+          orderId: order.id,
+          kind: "TEXT_STORY",
+          model: "paid-success-model",
+          revision: 4,
+          logger,
+        }, async () => ({ costRub: 7.5, requestId: "paid-success-request" }));
+      } catch (error) {
+        rejection = error;
+      }
+
+      expect(rejection).toMatchObject({
+        code: "generation_ledger_persistence_failed",
+        message: expect.stringContaining("persistent success receipt write failure"),
+        errors: [persistenceError],
+      });
+      expect(updateSpy).toHaveBeenCalledTimes(3);
+      expect(logger).toHaveBeenCalledWith({
+        level: "error",
+        event: "generation.ledger_error",
+        orderId: order.id,
+        operation: "TEXT_STORY",
+        attempt: 1,
+        revision: 4,
+        modelId: "paid-success-model",
+        costRub: 7.5,
+        error: rejection,
+      });
+      expect(logger).toHaveBeenCalledWith({
+        level: "info",
+        event: "generation.completed",
+        orderId: order.id,
+        operation: "TEXT_STORY",
+        attempt: 1,
+        revision: 4,
+        modelId: "paid-success-model",
+        costRub: 7.5,
+      });
+    } finally {
+      updateSpy.mockRestore();
+    }
+  });
+
   it("keeps provider-reported cost and request id on a failed attempt", async () => {
     const order = await makeOrder();
     const providerError = Object.assign(new Error("billed response was invalid"), {

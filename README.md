@@ -56,6 +56,8 @@ npm run worker
 
 `npm run db:dev` поднимает встроенный PostgreSQL на порту `54329`. Оставьте процесс базы запущенным; миграции схемы, сервер разработки и обработчик очереди `npm run worker` запускайте в отдельных терминалах. После `npm run dev` приложение доступно по адресу `http://localhost:3000`.
 
+Production-запуск API, Nuxt и worker, nginx, health/readiness, backup и restore описаны в [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ### Миграции Prisma
 
 `npm run db:migrate` применяет миграции из `prisma/migrations` в development и позволяет создать следующую миграцию после изменения `prisma/schema.prisma`. Не используйте `prisma db push` для обычного обновления схемы: история миграций должна быть общей для всех окружений.

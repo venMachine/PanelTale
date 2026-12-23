@@ -10,7 +10,7 @@ const activeHeroId = ref(draft.heroes[0]!.id);
 const fileInputs = ref<HTMLInputElement[]>([]);
 const replaceTarget = ref<string | null>(null);
 const errorKey = ref("");
-const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]);
+const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]!);
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
 const currentHero = computed(() => draft.heroes.find((hero) => hero.id === activeHeroId.value) ?? draft.heroes[0]!);
 const currentHeroIndex = computed(() => draft.heroes.findIndex((hero) => hero.id === currentHero.value.id) + 1);

@@ -15,11 +15,11 @@ const backPath = computed(() => bookPath("/create/heroes"));
 const nextPath = computed(() => bookPath("/preview"));
 const localError = ref("");
 
-function authHeaders() {
+function authHeaders(): Record<string, string> {
   return csrfToken.value ? { "x-pt-csrf": csrfToken.value } : {};
 }
 
-function draftHeaders() {
+function draftHeaders(): Record<string, string> {
   const raw = localStorage.getItem("pt_draft_ref");
   if (!raw) return {};
   try {
@@ -46,7 +46,7 @@ const storyPolling = createStoryPollingController({
   apiBase,
   getHeaders: () => ({ ...authHeaders(), ...draftHeaders() }),
   getWishes: () => draft.wishes,
-  translate: (key, params) => t(`create.story.errors.${key}`, params),
+  translate: (key, params) => params ? t(`create.story.errors.${key}`, params) : t(`create.story.errors.${key}`),
 });
 
 const status = computed(() => storyPolling.state.status);

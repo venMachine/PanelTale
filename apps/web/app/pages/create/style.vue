@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import WizardShell from "~/components/wizard/WizardShell.vue";
 import { STYLES } from "~/data/catalog";
+import type { ComicStyleId } from "~/data/pricing";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -9,7 +10,7 @@ useBookDraft();
 
 const selectedStyle = ref(styleId.value);
 const displayedStyle = ref(styleId.value);
-const incomingStyle = ref<string | null>(null);
+const incomingStyle = ref<ComicStyleId | null>(null);
 const styleButtons = ref<HTMLButtonElement[]>([]);
 const currentLayer = ref<HTMLElement | null>(null);
 const incomingLayer = ref<HTMLElement | null>(null);
@@ -72,7 +73,7 @@ watch(styleId, (id) => {
   showStyle(id);
 });
 
-async function showStyle(id: string) {
+async function showStyle(id: ComicStyleId) {
   if ((id === displayedStyle.value && !incomingStyle.value) || id === incomingStyle.value) return;
   if (!motion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     styleTimeline?.kill();
@@ -124,7 +125,7 @@ async function showStyle(id: string) {
     .to(incomingTagline.value, { opacity: 1, y: 0, duration: 0.22 }, mobile ? 0.14 : 0.64);
 }
 
-function selectStyle(id: string) {
+function selectStyle(id: ComicStyleId) {
   selectedStyle.value = id;
   showStyle(id);
   router.replace(bookPath("/create/style", { s: id }));

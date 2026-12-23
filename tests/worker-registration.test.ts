@@ -3,7 +3,7 @@ import { registerFlow2Handlers, handleStory, handleFull, type Flow2WorkerDeps } 
 import { QUEUES } from "../src/lib/queue";
 import { ActiveFullGenerationClaims } from "../src/lib/worker-lifecycle";
 
-type WorkHandler = (jobs: Array<{ data: unknown }>) => Promise<void>;
+type WorkHandler = (jobs: Array<{ data: unknown; id?: string; retryCount?: number }>) => Promise<void>;
 
 function fakeBoss() {
   const handlers = new Map<string, WorkHandler>();
@@ -38,6 +38,54 @@ describe("registerFlow2Handlers", () => {
     expect(registered).not.toContain("book.preview");
     expect(registered).not.toContain("book.panel");
     expect(registered).not.toContain("book.pdf");
+  });
+
+  it("logs structured job context without story wishes", async () => {
+    const boss = fakeBoss();
+    const deps = fakeDeps();
+    const logger = vi.fn();
+    deps.db = {
+      order: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          occasion: "birthday",
+          styleId: "manga",
+          pageCount: 4,
+          locale: "ru",
+          characters: [],
+          storyJson: { flowVersion: 2, status: "queued", revision: 1 },
+        }),
+      },
+    } as unknown as Flow2WorkerDeps["db"];
+    deps.runStory = vi.fn().mockResolvedValue({ status: "story_ready", costRub: 3.25 }) as unknown as Flow2WorkerDeps["runStory"];
+    await registerFlow2Handlers(boss as never, deps, { logger });
+
+    await boss.handlers.get(QUEUES.story)!([{
+      id: "job-story-7",
+      retryCount: 1,
+      data: { orderId: "story-7", revision: 1, wishes: "private wish" },
+    }]);
+
+    expect(logger.mock.calls.map(([entry]) => entry)).toEqual([
+      {
+        level: "info",
+        event: "job.started",
+        orderId: "story-7",
+        jobId: "job-story-7",
+        operation: QUEUES.story,
+        attempt: 2,
+        revision: 1,
+      },
+      {
+        level: "info",
+        event: "job.completed",
+        orderId: "story-7",
+        jobId: "job-story-7",
+        operation: QUEUES.story,
+        attempt: 2,
+        revision: 1,
+      },
+    ]);
+    expect(JSON.stringify(logger.mock.calls)).not.toContain("private wish");
   });
 
   it("rejects a story_error result so pg-boss records one failed attempt", async () => {

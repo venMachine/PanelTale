@@ -14,7 +14,7 @@ const formatOptions = computed<Array<"print" | "digital">>(() => (printAvailable
 const previewStarting = ref(false);
 const bookSpread = ref<HTMLElement | null>(null);
 const formatButtons = ref<HTMLButtonElement[]>([]);
-const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]);
+const selectedStyle = computed(() => STYLES.find((style) => style.id === styleId.value) ?? STYLES[0]!);
 const occasionImage = computed(() => `occasion-${occasionId.value}`);
 const backPath = computed(() => localePath("/account"));
 const { startPreview, fetchPreview, checkout } = useBookDraft();
