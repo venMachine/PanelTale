@@ -45,7 +45,7 @@ const occasionImage = computed(() => `occasion-${occasionId.value}`);
 .route-transition__ink,
 .route-transition__paper {
   position: absolute;
-  inset: -2%;
+  inset: 0;
   transform: none;
   will-change: transform;
 }
@@ -58,7 +58,13 @@ const occasionImage = computed(() => `occasion-${occasionId.value}`);
   color: var(--paper);
   clip-path: polygon(3% 0, 100% 0, 100% 100%, 3% 100%, 1.4% 96%, 2.6% 91%, 0.8% 85%, 2.2% 79%, 0.4% 72%, 2% 66%, 0.7% 59%, 2.4% 52%, 0.5% 45%, 1.8% 38%, 0.3% 31%, 2.1% 24%, 0.8% 17%, 2.5% 11%, 1% 5%);
 }
-.route-transition__world,
+.route-transition__world {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
 .route-transition__world :deep(picture),
 .route-transition__world :deep(img) {
   position: absolute;

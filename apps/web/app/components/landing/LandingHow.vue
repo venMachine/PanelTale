@@ -223,6 +223,7 @@ onBeforeUnmount(() => {
     grid-template-columns: 260px minmax(0, 1fr);
     gap: var(--s7);
     align-items: start;
+    overflow: hidden;
   }
   .how__list {
     display: none;
@@ -267,6 +268,8 @@ onBeforeUnmount(() => {
   .how__reader {
     aspect-ratio: 16 / 9;
     min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
   }
   .comic-page {
     width: 100%;
@@ -274,6 +277,8 @@ onBeforeUnmount(() => {
     padding: var(--s3);
     background: var(--paper-deep);
     box-shadow: 0 20px 44px rgb(28 27 46 / 0.16);
+    box-sizing: border-box;
+    max-width: 100%;
   }
   .comic-page__image {
     display: block;
