@@ -136,6 +136,7 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.status).toBe("ready");
     expect(storedRevision.lockedBy).toBeNull();
     expect(storedRevision.lockedUntil).toBeNull();
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).readyAt).not.toBeNull();
   });
 
   it("clears the lease after interrupted completion", async () => {
@@ -260,8 +261,29 @@ describe("T-05 full-generation lease", () => {
   it("preserves generated pages and omits a next page when photo cleanup fails", async () => {
     const { order, revision } = await makePaidWithCover(1);
     const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
-    const cleanupSpy = vi.spyOn(db.character, "findMany")
-      .mockRejectedValue(new Error("deterministic cleanup failure"));
+    const originalTransaction = db.$transaction.bind(db);
+    const cleanupSpy = vi.spyOn(db, "$transaction").mockImplementation((async (callback: unknown) => {
+      if (typeof callback !== "function") return originalTransaction(callback as never);
+      return originalTransaction(async (tx: Prisma.TransactionClient) => {
+        const character = new Proxy(tx.character, {
+          get(target, property, receiver) {
+            if (property !== "findMany") return Reflect.get(target, property, receiver);
+            return async (args: Prisma.CharacterFindManyArgs) => {
+              if (args.select && "photosDeletedAt" in args.select) {
+                throw new Error("deterministic cleanup failure");
+              }
+              return target.findMany(args);
+            };
+          },
+        });
+        const proxied = new Proxy(tx, {
+          get(target, property, receiver) {
+            return property === "character" ? character : Reflect.get(target, property, receiver);
+          },
+        });
+        return (callback as (transaction: Prisma.TransactionClient) => unknown)(proxied);
+      });
+    }) as never);
 
     let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
     try {

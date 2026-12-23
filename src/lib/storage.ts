@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -17,6 +18,8 @@ export interface Storage {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   delete(key: string): Promise<void>;
+  /** List every object below a directory-like key prefix. */
+  list(prefix: string): Promise<string[]>;
   /** Временная ссылка на загрузку (фото героев напрямую из браузера). */
   presignUpload(key: string, contentType: string, expiresSec?: number): Promise<string | null>;
 }
@@ -44,6 +47,25 @@ class LocalStorage implements Storage {
   }
   async delete(key: string) {
     await fs.rm(this.p(key), { force: true });
+  }
+  async list(prefix: string) {
+    const result: string[] = [];
+    const visit = async (directory: string, relative: string): Promise<void> => {
+      let entries;
+      try {
+        entries = await fs.readdir(directory, { withFileTypes: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+      }
+      for (const entry of entries) {
+        const child = relative ? `${relative}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) await visit(path.join(directory, entry.name), child);
+        else if (entry.isFile()) result.push(`${prefix}${child}`);
+      }
+    };
+    await visit(this.p(prefix), "");
+    return result;
   }
   async presignUpload() {
     return null; // локально загрузка идёт через API-роут
@@ -78,6 +100,22 @@ class S3Storage implements Storage {
   }
   async delete(key: string) {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: safeKey(key) }));
+  }
+  async list(prefix: string) {
+    const result: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const response = await this.client.send(new ListObjectsV2Command({
+        Bucket: this.bucket,
+        Prefix: safeKey(prefix),
+        ContinuationToken: continuationToken,
+      }));
+      for (const object of response.Contents ?? []) {
+        if (object.Key) result.push(object.Key);
+      }
+      continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+    } while (continuationToken);
+    return result;
   }
   async presignUpload(key: string, contentType: string, expiresSec = 600) {
     return getSignedUrl(

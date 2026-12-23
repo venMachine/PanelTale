@@ -16,6 +16,8 @@ import { reconcileStaleOrders, startStaleOrderReconciliation } from "../src/lib/
 import { ActiveFullGenerationClaims, createWorkerLifecycle } from "../src/lib/worker-lifecycle";
 import { installWorkerErrorHandlers, sanitizeWorkerErrorMessage } from "../src/lib/worker-error-handlers";
 import { flushJobOutbox, startJobOutboxRelay } from "../src/lib/job-outbox";
+import { storage } from "../src/lib/storage";
+import { runRetentionCleanup, scheduleRetentionCleanup } from "../src/lib/retention";
 
 async function main() {
   env();
@@ -62,6 +64,22 @@ async function main() {
       onError: (externalId, error) => console.error(`[worker] payment reconcile failed for ${externalId}`, error),
     }),
   );
+  const dayMs = 24 * 60 * 60 * 1000;
+  const retentionCleanup = scheduleRetentionCleanup(
+    () => runRetentionCleanup({
+      db,
+      store: storage(),
+      draftAfterMs: env().RETENTION_DRAFT_DAYS * dayMs,
+      failedPhotosAfterMs: env().RETENTION_FAILED_PHOTOS_DAYS * dayMs,
+      readySheetsAfterMs: env().RETENTION_READY_SHEETS_DAYS * dayMs,
+      storyFilesAfterMs: env().RETENTION_STORY_FILES_DAYS * dayMs,
+    }),
+    {
+      intervalMs: env().RETENTION_INTERVAL_MS,
+      stopTimeoutMs: env().WORKER_SHUTDOWN_TIMEOUT_MS,
+      onError: (error) => console.error("[worker] retention cleanup failed", error),
+    },
+  );
 
   const lifecycle = createWorkerLifecycle({
     boss,
@@ -71,6 +89,7 @@ async function main() {
       recovery,
       outboxRelay,
       paymentReconciliation,
+      retentionCleanup,
       { stop: async () => { clearInterval(deliveryTimer); await delivery; } },
     ],
   });

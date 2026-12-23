@@ -86,6 +86,11 @@ const schema = z.object({
   FLOW2_FULL_EXPIRE_BASE_SECONDS: z.coerce.number().int().min(1).max(86_399).default(60 * 60),
   FLOW2_FULL_EXPIRE_PER_PAGE_SECONDS: z.coerce.number().int().min(1).max(86_399).default(60 * 60),
   WORKER_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(30_000),
+  RETENTION_INTERVAL_MS: z.coerce.number().int().min(1_000).default(3_600_000),
+  RETENTION_DRAFT_DAYS: z.coerce.number().int().min(1).default(30),
+  RETENTION_FAILED_PHOTOS_DAYS: z.coerce.number().int().min(1).default(30),
+  RETENTION_READY_SHEETS_DAYS: z.coerce.number().int().min(1).default(90),
+  RETENTION_STORY_FILES_DAYS: z.coerce.number().int().min(1).default(30),
   VLM_QA_REQUIRED: bool,
 
   // СДЭК

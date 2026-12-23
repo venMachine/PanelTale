@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { db } from "./db";
 import { assertDraftContentEditable, corsHeaders, DraftError, EDITABLE_STATUSES, json, requireDraft, serializeDraft, validateConfig, type DraftPatch } from "./draft";
+import { storage } from "./storage";
+import { flushStorageDeletions, stageUnusedPhotoKeys } from "./storage-deletion";
 
 type DraftWithRelations = Awaited<ReturnType<typeof requireDraft>>;
 
@@ -26,7 +28,8 @@ export async function applyDraftPatch(order: DraftWithRelations, req: Request, p
       ...(patch.scenes !== undefined ? { scenes: patch.scenes } : {}),
     };
 
-    await db.$transaction(async (tx) => {
+    const deletedPhotoKeys = await db.$transaction(async (tx) => {
+      let deleted: string[] = [];
       const locked = await tx.order.updateMany({
         where: { id: order.id, updatedAt: order.updatedAt },
         data: {
@@ -57,11 +60,7 @@ export async function applyDraftPatch(order: DraftWithRelations, req: Request, p
           select: { photoKeys: true },
         });
         await tx.character.deleteMany({ where: { orderId: order.id, position: { notIn: patch.heroes.map((h) => h.position) } } });
-        const { storage } = await import("./storage");
-        for (const key of removed.flatMap((character) => character.photoKeys)) {
-          const stillUsed = await tx.character.count({ where: { photoKeys: { has: key } } });
-          if (stillUsed === 0) await storage().delete(key);
-        }
+        deleted = await stageUnusedPhotoKeys(tx, removed.flatMap((character) => character.photoKeys));
         for (const hero of patch.heroes) {
           await tx.character.upsert({
             where: { orderId_position: { orderId: order.id, position: hero.position } },
@@ -85,6 +84,12 @@ export async function applyDraftPatch(order: DraftWithRelations, req: Request, p
           });
         }
       }
+      return deleted;
+    });
+
+    await flushStorageDeletions(db, storage(), {
+      keys: deletedPhotoKeys,
+      onError: (key, error) => console.error("[draft-patch] storage deletion deferred", { key, error }),
     });
 
     const fresh = await db.order.findUniqueOrThrow({ where: { id: order.id }, include: { characters: true, consents: true } });

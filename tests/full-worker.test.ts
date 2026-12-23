@@ -93,7 +93,9 @@ describe("production full-comic worker handler", () => {
     expect(comicGenerator.calls.map((call) => call.pageNumber)).toEqual([0, 1, 2]);
     expect(await db.page.count({ where: { orderId: order.id } })).toBe(3);
     expect(await db.generation.count({ where: { orderId: order.id } })).toBe(3);
-    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("READY");
+    const readyOrder = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(readyOrder.status).toBe("READY");
+    expect(readyOrder.readyAt).not.toBeNull();
     const review = await db.review.findUniqueOrThrow({ where: { orderId_revision: { orderId: order.id, revision: 1 } } });
     expect(review.status).toBe("unsupported");
     expect(review.findingsJson).toBeNull();

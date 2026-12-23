@@ -132,6 +132,7 @@ model Order {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   paidAt     DateTime?
+  readyAt    DateTime?
 
   characters  Character[]
   pages       Page[]
@@ -143,6 +144,7 @@ model Order {
 
   @@index([status])
   @@index([status, updatedAt])
+  @@index([status, readyAt])
   @@index([createdAt])
 }
 
@@ -306,6 +308,18 @@ model GuestDraftQuota {
   createdAt DateTime @default(now())
 
   @@index([subject, createdAt])
+}
+
+// Durable post-commit storage deletion intents. Rows survive Order deletion.
+model RetentionDeletion {
+  key           String   @id
+  createdAt     DateTime @default(now())
+  attempts      Int      @default(0)
+  lastError     String?
+  nextAttemptAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([nextAttemptAt])
 }
 
 // Транзакционная постановка story/cover job: at-least-once delivery через relay

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
 import { db } from "../db";
 import { assertGenerationProviderAllowed } from "../env";
 import { keys, storage } from "../storage";
@@ -287,7 +286,7 @@ export async function runFlow2FullJob(
       }
       await tx.order.update({
         where: { id: orderId },
-        data: { status: "READY", pdfKey },
+        data: { status: "READY", pdfKey, readyAt: new Date() },
       });
     });
 
