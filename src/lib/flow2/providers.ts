@@ -46,10 +46,13 @@ export class AitunnelFlow2StoryProvider implements Flow2StoryProvider {
     this.modelId = modelId;
   }
 
-  async write(input: Flow2StoryInput): Promise<{ script: ComicScript; costRub: number | null; requestId: string | null }> {
+  async checkAvailability(): Promise<void> {
     const availability = await checkAvailability(this.modelId);
     if (availability === "unavailable") throw new AITunnelError("Model unavailable", 503, "model_unavailable", undefined, false);
     if (availability === "unknown") throw new AITunnelError("Availability unknown", 503, "availability_unknown", undefined, false);
+  }
+
+  async write(input: Flow2StoryInput): Promise<{ script: ComicScript; costRub: number | null; requestId: string | null }> {
     const prompt = buildFlow2StoryPrompt(input);
     assertPromptIsTextOnly(prompt);
 
@@ -67,12 +70,20 @@ export class AitunnelFlow2StoryProvider implements Flow2StoryProvider {
       sink,
     });
 
-    const normalized = normalizeComicScript(result.data);
-    const script = parseComicScript(normalized.value, {
-      locale: input.locale,
-      pageCount: input.pageCount,
-      sourceSceneCount: 1,
-    });
+    let script: ComicScript;
+    try {
+      const normalized = normalizeComicScript(result.data);
+      script = parseComicScript(normalized.value, {
+        locale: input.locale,
+        pageCount: input.pageCount,
+        sourceSceneCount: 1,
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null) {
+        Object.assign(error, { costRub: result.costRub ?? null, requestId: result.requestId ?? null });
+      }
+      throw error;
+    }
 
     return {
       script,

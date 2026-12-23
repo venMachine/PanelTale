@@ -40,6 +40,7 @@ enum OrderStatus {
 enum GenerationKind {
   TEXT_STORY
   TEXT_STORYBOARD
+  VLM_QA
   CHARACTER_SHEET
   PANEL
   COVER

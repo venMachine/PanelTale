@@ -137,15 +137,15 @@ export async function chatJsonStreamOnce<T>(
         throw new AITunnelError("AITunnel returned invalid stream JSON", 200, "invalid_stream", requestId ?? undefined, false);
       }
       requestId = requestId ?? chunk.id ?? null;
-      if (chunk.error) {
-        const code = chunk.error.type ?? (typeof chunk.error.code === "string" ? chunk.error.code : undefined);
-        requestId = requestId ?? chunk.error.request_id ?? null;
-        throw new AITunnelError(errorMessage(chunk.error.message), typeof chunk.error.code === "number" ? chunk.error.code : 200, code, requestId ?? undefined, false);
-      }
       if (chunk.usage && typeof chunk.usage === "object") {
         usage = chunk.usage;
         const rawCost = chunk.usage.cost_rub ?? chunk.usage.cost;
         costRub = !costPending && typeof rawCost === "number" ? rawCost : null;
+      }
+      if (chunk.error) {
+        const code = chunk.error.type ?? (typeof chunk.error.code === "string" ? chunk.error.code : undefined);
+        requestId = requestId ?? chunk.error.request_id ?? null;
+        throw new AITunnelError(errorMessage(chunk.error.message), typeof chunk.error.code === "number" ? chunk.error.code : 200, code, requestId ?? undefined, false, undefined, costRub);
       }
       const choice = chunk.choices?.[0];
       if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
@@ -174,8 +174,8 @@ export async function chatJsonStreamOnce<T>(
       buffer += decoder.decode();
       if (buffer.trim()) await processLine(buffer);
     }
-    if (!doneReceived) throw new AITunnelError("AITunnel stream ended without [DONE]", 200, "incomplete_stream", requestId ?? undefined, false);
-    if (finishReason !== "stop") throw new AITunnelError("Model returned an incomplete stream", 200, "incomplete_response", requestId ?? undefined, false);
+    if (!doneReceived) throw new AITunnelError("AITunnel stream ended without [DONE]", 200, "incomplete_stream", requestId ?? undefined, false, undefined, costRub);
+    if (finishReason !== "stop") throw new AITunnelError("Model returned an incomplete stream", 200, "incomplete_response", requestId ?? undefined, false, undefined, costRub);
 
     await options.sink.terminal({
       requestId,
@@ -191,7 +191,7 @@ export async function chatJsonStreamOnce<T>(
     try {
       parsed = JSON.parse(accumulated) as T;
     } catch {
-      throw new AITunnelError("Model returned invalid JSON", 200, "invalid_json", requestId ?? undefined, false);
+      throw new AITunnelError("Model returned invalid JSON", 200, "invalid_json", requestId ?? undefined, false, undefined, costRub);
     }
     return {
       data: parsed,
@@ -210,7 +210,7 @@ export async function chatJsonStreamOnce<T>(
       : networkErrorDiagnostics(error, { baseUrl: e.AITUNNEL_BASE_URL, path, timeoutMs, requestBodyBytes: Buffer.byteLength(body), stage });
     const wrapped = error instanceof AITunnelError
       ? error
-      : new AITunnelError("AITunnel network stream failed", 0, diagnostics?.causeCode ?? "network_error", requestId ?? undefined, true, diagnostics);
+      : new AITunnelError("AITunnel network stream failed", 0, diagnostics?.causeCode ?? "network_error", requestId ?? undefined, true, diagnostics, costRub);
     await options.sink.fail({
       requestId,
       errorCode: wrapped.code ?? "stream_error",

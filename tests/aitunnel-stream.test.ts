@@ -240,6 +240,11 @@ describe("chatJsonStreamOnce", () => {
     const sseChunks = [
       sseLine({
         id: "ch-5",
+        choices: [{ delta: { content: '{"x":' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 1, cost_rub: 0.42 },
+      }),
+      sseLine({
+        id: "ch-5",
         error: { type: "rate_limit", code: 429, message: "Too many requests" },
       }),
     ];
@@ -262,6 +267,7 @@ describe("chatJsonStreamOnce", () => {
     const err = caught as AITunnelError;
     expect(err.code).toBe("rate_limit");
     expect(err.message).toContain("Too many requests");
+    expect(err.costRub).toBe(0.42);
 
     // exactly one fetch — no retry
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -269,6 +275,7 @@ describe("chatJsonStreamOnce", () => {
     // sink.fail called
     expect(calls.fail).toHaveLength(1);
     expect(calls.fail[0]!.errorCode).toBe("rate_limit");
+    expect(calls.fail[0]!.costRub).toBe(0.42);
   });
 
   it("network error сохраняет safe cause и один fetch", async () => {

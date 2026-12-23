@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-full-job-lease-"));
@@ -156,11 +157,19 @@ describe("T-05 full-generation lease", () => {
     const { order, revision } = await makePaidWithCover(1);
     const original = new Error("deterministic full generation failure");
     const persistence = new Error("deterministic interrupted write failure");
+    let providerCalled = false;
     const provider = {
       modelId: "gpt-image-2.6-sunburst",
-      generate: async () => { throw original; },
+      generate: async () => {
+        providerCalled = true;
+        throw original;
+      },
     };
-    const transactionSpy = vi.spyOn(db, "$transaction").mockRejectedValue(persistence);
+    const originalTransaction = db.$transaction.bind(db);
+    const transactionSpy = vi.spyOn(db, "$transaction").mockImplementation((async (callback: unknown) => {
+      if (providerCalled) throw persistence;
+      return originalTransaction(callback as never);
+    }) as never);
 
     let rejection: unknown;
     try {
@@ -280,11 +289,26 @@ describe("T-05 full-generation lease", () => {
     const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
     const readyFailure = new Error("deterministic READY transaction failure");
     const originalTransaction = db.$transaction.bind(db);
-    let transactionCalls = 0;
     const transactionSpy = vi.spyOn(db, "$transaction").mockImplementation((async (callback: unknown) => {
-      transactionCalls += 1;
-      if (transactionCalls === 2) throw readyFailure;
-      return originalTransaction(callback as never);
+      if (typeof callback !== "function") return originalTransaction(callback as never);
+      return originalTransaction(async (tx: Prisma.TransactionClient) => {
+        const comicRevision = new Proxy(tx.comicRevision, {
+          get(target, property, receiver) {
+            if (property !== "updateMany") return Reflect.get(target, property, receiver);
+            return async (args: Prisma.ComicRevisionUpdateManyArgs) => {
+              if (args.data.status === "ready") throw readyFailure;
+              return target.updateMany(args);
+            };
+          },
+        });
+        const wrappedTx = new Proxy(tx, {
+          get(target, property, receiver) {
+            if (property === "comicRevision") return comicRevision;
+            return Reflect.get(target, property, receiver);
+          },
+        });
+        return (callback as (tx: Prisma.TransactionClient) => Promise<unknown>)(wrappedTx);
+      });
     }) as never);
 
     let result: Awaited<ReturnType<typeof runFlow2FullJob>>;
@@ -463,9 +487,12 @@ describe("T-05 full-generation lease", () => {
     expect(result.status).toBe("ready");
     expect(provider.calls).toBe(1);
     expect(reviewCalls).toBe(1);
-    expect(await db.generation.count({
+    const panelAttempts = await db.generation.findMany({
       where: { orderId: order.id, kind: "PANEL", status: "SUCCEEDED" },
-    })).toBe(1);
+      select: { status: true, costRub: true },
+    });
+    expect(panelAttempts).toHaveLength(2);
+    expect(panelAttempts.map((attempt) => attempt.costRub === null ? null : Number(attempt.costRub))).toEqual([null, 0]);
     expect(await db.page.count({ where: { orderId: order.id } })).toBe(2);
   });
 
@@ -501,7 +528,11 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.status).toBe("running");
     expect(storedRevision.lockedBy).toBe("replacement-owner");
     expect(storedRevision.lockedUntil).toEqual(replacementExpiry);
-    expect(await db.generation.count({ where: { orderId: order.id, kind: "PANEL" } })).toBe(0);
+    const oldOwnerAttempt = await db.generation.findFirstOrThrow({
+      where: { orderId: order.id, kind: "PANEL" },
+    });
+    expect(oldOwnerAttempt.status).toBe("FAILED");
+    expect(oldOwnerAttempt.costRub).toBeNull();
   });
 
   it("rejects ready completion when the lease expires during PDF finalization", async () => {
@@ -574,7 +605,11 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.lockedBy).toBe("replacement-owner");
     expect(storedRevision.lockedUntil).toEqual(replacementExpiry);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
-    expect(await db.generation.count({ where: { orderId: order.id, kind: "PANEL" } })).toBe(0);
+    const oldOwnerAttempt = await db.generation.findFirstOrThrow({
+      where: { orderId: order.id, kind: "PANEL" },
+    });
+    expect(oldOwnerAttempt.status).toBe("SUCCEEDED");
+    expect(oldOwnerAttempt.costRub).toBeNull();
   });
 });
 

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { chatJson, type ChatMessage } from "../aitunnel";
+import { chatJson, type AITunnelAttemptReceipt, type ChatMessage } from "../aitunnel";
 import { createAdminEvent } from "../admin-events";
 import { envFlagEnabled } from "../env";
+import { isGenerationLedgerPersistenceError, isOrderSpendLimitError, runOrderGenerationAttempt } from "../generation/generation-ledger";
 import type { PanelRect, PanelScript } from "../generation/script";
 
 /**
@@ -81,6 +82,7 @@ export interface VlmReviewer {
     result: VlmQaResult;
     requestId: string;
     costRub: number | null;
+    attempts?: AITunnelAttemptReceipt[];
   }>;
 }
 
@@ -147,6 +149,7 @@ class AitunnelVlmReviewer implements VlmReviewer {
       },
       requestId: result.requestId ?? `vlm-${randomUUID()}`,
       costRub: result.costRub,
+      attempts: result.attempts,
     };
   }
 }
@@ -217,7 +220,13 @@ export async function runVlmQa(
   const dataUri = toBase64DataUri(imageBuffer);
 
   try {
-    const review = await reviewer.review(dataUri, stage, context);
+    const review = await runOrderGenerationAttempt({
+      orderId: options.orderId,
+      kind: "VLM_QA",
+      model: "gpt-5-mini",
+      revision: options.revision,
+      pageNumber: options.pageNumber,
+    }, () => reviewer.review(dataUri, stage, context));
     return {
       result: review.result,
       cost: {
@@ -229,10 +238,10 @@ export async function runVlmQa(
         reason: review.result.reason,
       },
     };
-  } catch (err) {
-    if (required) throw err;
+  } catch (error) {
+    if (required || isOrderSpendLimitError(error) || isGenerationLedgerPersistenceError(error)) throw error;
 
-    const reason = err instanceof Error ? err.message.slice(0, 200) : "unknown VLM error";
+    const reason = error instanceof Error ? error.message.slice(0, 200) : "unknown VLM error";
     await createAdminEvent({
       orderId: options.orderId,
       revision: options.revision,

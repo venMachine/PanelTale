@@ -5,7 +5,7 @@ import { assertGenerationProviderAllowed } from "../env";
 import { keys, storage } from "../storage";
 import { buildFlow2PagePrompt, assertImagePromptClean } from "./image-prompts";
 import { loadFlow2ImageReferences, createFullJobImageProvider, FakeFlow2ImageProvider, type Flow2ImageProvider } from "./image-provider";
-import { productionProfileFromRevision, type ProductionProfile } from "../generation/profile";
+import { productionProfileFromRevision } from "../generation/profile";
 import { buildFlow2Pdf } from "./pdf";
 import { assertComicRevisionComplete } from "../generation/completeness";
 import { runFlow2PhotoCleanup } from "./photo-cleanup";
@@ -54,10 +54,6 @@ function pageKey(orderId: string, revision: number, pageNumber: number): string 
 const DEFAULT_FULL_JOB_LEASE_TTL_MS = 60 * 60_000;
 
 class PageAlreadyGeneratedError extends Error {}
-
-function profileJsonOf(profile: ProductionProfile): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(profile)) as Prisma.InputJsonValue;
-}
 
 function requestIdOf(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "requestId" in error
@@ -165,33 +161,27 @@ export async function runFlow2FullJob(
   try {
     await options.onClaim?.({ orderId, revision, ownerToken });
     const provider = options.provider ?? createDefaultProvider(modelId);
-    const leasedProvider: Flow2ImageProvider = {
-      modelId: provider.modelId,
-      generate: async (input) => {
-        if (input.pageNumber !== undefined) {
-          const currentPage = await db.page.findUnique({
-            where: { orderId_number: { orderId, number: input.pageNumber } },
-          });
-          if (currentPage?.renderKey === pageKey(orderId, revision, input.pageNumber)) {
-            throw new PageAlreadyGeneratedError(`Page ${input.pageNumber} was generated concurrently`);
-          }
-        }
-        const heartbeatAt = new Date();
-        const heartbeat = await db.comicRevision.updateMany({
-          where: {
-            orderId,
-            revision,
-            status: "running",
-            lockedBy: ownerToken,
-            lockedUntil: { gt: heartbeatAt },
-          },
-          data: { lockedUntil: new Date(heartbeatAt.getTime() + leaseTtlMs) },
-        });
-        if (heartbeat.count !== 1) {
-          throw new Error("Full-generation lease lost before paid provider call");
-        }
-        return provider.generate(input);
-      },
+    const beforePaidAttempt = async (pageNumber: number) => {
+      const currentPage = await db.page.findUnique({
+        where: { orderId_number: { orderId, number: pageNumber } },
+      });
+      if (currentPage?.renderKey === pageKey(orderId, revision, pageNumber)) {
+        throw new PageAlreadyGeneratedError(`Page ${pageNumber} was generated concurrently`);
+      }
+      const heartbeatAt = new Date();
+      const heartbeat = await db.comicRevision.updateMany({
+        where: {
+          orderId,
+          revision,
+          status: "running",
+          lockedBy: ownerToken,
+          lockedUntil: { gt: heartbeatAt },
+        },
+        data: { lockedUntil: new Date(heartbeatAt.getTime() + leaseTtlMs) },
+      });
+      if (heartbeat.count !== 1) {
+        throw new Error("Full-generation lease lost before paid provider call");
+      }
     };
     const references = await loadFlow2ImageReferences(order);
 
@@ -217,7 +207,7 @@ export async function runFlow2FullJob(
       let result: Awaited<ReturnType<typeof generateWithVlm>>;
       try {
         result = await generateWithVlm({
-          provider: leasedProvider,
+          provider,
           modelId,
           prompt,
           resolution: profile.resolution,
@@ -228,8 +218,10 @@ export async function runFlow2FullJob(
           script: profile.script,
           orderId,
           revision,
+          requestMeta: { profile },
           vlmReviewer: options.vlmReviewer,
           context: `Page ${pageNumber}/${order.pageCount}, style=${order.styleId}`,
+          beforeAttempt: () => beforePaidAttempt(pageNumber),
         });
       } catch (error) {
         if (error instanceof PageAlreadyGeneratedError) continue;
@@ -237,22 +229,6 @@ export async function runFlow2FullJob(
       }
 
       const key = result.pageKey;
-
-      const requestMeta: Record<string, unknown> = {
-        revision,
-        pageNumber,
-        requestId: result.artifact.requestId,
-        profile: profileJsonOf(profile),
-      };
-      if (result.vlmCosts.length) {
-        requestMeta.vlm = result.vlmCosts;
-      }
-      if (result.retryCount > 0) {
-        requestMeta.retryCount = result.retryCount;
-      }
-      if (result.warnings.length) {
-        requestMeta.renderWarnings = result.warnings;
-      }
 
       await db.$transaction(async (tx) => {
         const owned = await tx.comicRevision.updateMany({
@@ -268,17 +244,6 @@ export async function runFlow2FullJob(
         if (owned.count !== 1) {
           throw new Error("Full-generation lease lost before saving provider result");
         }
-        await tx.generation.create({
-          data: {
-            orderId,
-            kind: "PANEL",
-            model: modelId,
-            status: "SUCCEEDED",
-            finishedAt: new Date(),
-            costRub: result.artifact.costRub,
-            requestMeta: requestMeta as Prisma.InputJsonValue,
-          },
-        });
         await tx.page.upsert({
           where: { orderId_number: { orderId, number: pageNumber } },
           create: { orderId, number: pageNumber, layoutId: "flow2", locked: false, renderKey: key },

@@ -6,6 +6,7 @@ import { readFlow2StoryScript } from "./runner";
 import { buildFlow2CoverPrompt, assertImagePromptClean } from "./image-prompts";
 import { checkFlow2ImageAvailability, createFlow2ImageProviders, loadFlow2ImageReferences, type Flow2ImageModelId, type Flow2ImageProvider } from "./image-provider";
 import { availabilityFromError } from "../generation/availability";
+import { isGenerationLedgerPersistenceError, isOrderSpendLimitError, isPaidGenerationPostProcessingError } from "../generation/generation-ledger";
 import { createProductionProfile, type ProductionProfile } from "../generation/profile";
 import { hashComicScript } from "../generation/script-normalize";
 import type { ComicScript } from "../generation/script";
@@ -88,11 +89,35 @@ export async function runFlow2CoverJob(
   const scriptHash = hashComicScript(script);
   const providers = options.providers ?? createFlow2ImageProviders({ explicitStart: true, quality: "high" });
 
+  async function failCover(errorMessage: string): Promise<Flow2CoverJobResult> {
+    await db.comicRevision.create({
+      data: {
+        orderId,
+        revision,
+        modelId: "unassigned",
+        profileJson: JSON.parse(JSON.stringify({
+          version: 1,
+          script,
+          scriptHash,
+          fallbackModelIds: [],
+          reason: errorMessage,
+        })) as Prisma.InputJsonValue,
+        status: "failed",
+        errorReason: errorMessage,
+      },
+    });
+    await markCoverPreviewError(orderId);
+    return { status: "cover_error", revision, modelId: null, error: errorMessage };
+  }
+
   // Ensure character sheets before generating cover
   const primaryProvider = providers[0]!;
   try {
     await ensureCharacterSheets(order, primaryProvider, { revision });
-  } catch {
+  } catch (err) {
+    if (isOrderSpendLimitError(err) || isGenerationLedgerPersistenceError(err)) {
+      return failCover(err.message.slice(0, 500));
+    }
     // Sheet generation failure is non-fatal — fallback to raw photos
   }
 
@@ -106,6 +131,7 @@ export async function runFlow2CoverJob(
   const panels = getPagePanels(script, 0);
 
   for (const [index, provider] of providers.entries()) {
+    let paidAttemptRecorded = false;
     const modelId = provider.modelId as Flow2ImageModelId;
     const profile = createProductionProfile({
       modelId,
@@ -149,27 +175,13 @@ export async function runFlow2CoverJob(
         script,
         orderId,
         revision,
+        requestMeta: { profile },
         vlmReviewer: options.vlmReviewer,
         context: `Cover page for "${script.title}", style=${order.styleId}`,
       });
+      paidAttemptRecorded = true;
 
       const key = result.pageKey;
-
-      const requestMeta: Record<string, unknown> = {
-        revision,
-        pageNumber: 0,
-        requestId: result.artifact.requestId,
-        profile: profileJsonForCover(profile, script, scriptHash, fallbackModelIds),
-      };
-      if (result.vlmCosts.length) {
-        requestMeta.vlm = result.vlmCosts;
-      }
-      if (result.retryCount > 0) {
-        requestMeta.retryCount = result.retryCount;
-      }
-      if (result.warnings.length) {
-        requestMeta.renderWarnings = result.warnings;
-      }
 
       await db.$transaction([
         db.comicRevision.create({
@@ -180,17 +192,6 @@ export async function runFlow2CoverJob(
             profileJson: profileJsonForCover(profile, script, scriptHash, fallbackModelIds),
             status: "cover_ready",
             lastSuccessPage: 0,
-          },
-        }),
-        db.generation.create({
-          data: {
-            orderId,
-            kind: "COVER",
-            model: modelId,
-            status: "SUCCEEDED",
-            finishedAt: new Date(),
-            costRub: result.artifact.costRub,
-            requestMeta: requestMeta as Prisma.InputJsonValue,
           },
         }),
         db.page.upsert({
@@ -214,41 +215,13 @@ export async function runFlow2CoverJob(
       return { status: "cover_ready", revision, modelId, vlmCosts: result.vlmCosts.length ? result.vlmCosts : undefined };
     } catch (err) {
       const availability = availabilityFromError(err);
-      if (availability.status === "unavailable" || index < providers.length - 1) {
+      if (!paidAttemptRecorded && !isOrderSpendLimitError(err) && !isGenerationLedgerPersistenceError(err) && !isPaidGenerationPostProcessingError(err) && (availability.status === "unavailable" || index < providers.length - 1)) {
         await createAdminEvent({ orderId, revision, eventType: "primary_model_unavailable", modelId, reason: availability.reason ?? "Image model failed" });
-        await db.generation.create({
-          data: {
-            orderId,
-            kind: "COVER",
-            model: modelId,
-            status: "FAILED",
-            finishedAt: new Date(),
-            error: err instanceof Error ? err.message.slice(0, 500) : "unknown",
-            requestMeta: { revision, pageNumber: 0, fallback: true },
-          },
-        }).catch(() => {});
         continue;
       }
 
       const errorMessage = err instanceof Error ? err.message.slice(0, 500) : "unknown";
-      await db.comicRevision.create({
-        data: {
-          orderId,
-          revision,
-          modelId: "unassigned",
-          profileJson: JSON.parse(JSON.stringify({
-            version: 1,
-            script,
-            scriptHash,
-            fallbackModelIds,
-            reason: errorMessage,
-          })) as Prisma.InputJsonValue,
-          status: "failed",
-          errorReason: errorMessage,
-        },
-      });
-      await markCoverPreviewError(orderId);
-      return { status: "cover_error", revision, modelId: null, error: errorMessage };
+      return failCover(errorMessage);
     }
   }
 
