@@ -39,7 +39,7 @@ export default defineNuxtConfig({
     defaultLocale: "ru",
     strategy: "prefix_except_default",
     langDir: "locales",
-    baseUrl: "http://localhost:3000",
+    // TODO(V-1/deploy): set baseUrl to the public HTTPS origin when the domain is available.
     detectBrowserLanguage: { useCookie: true, cookieKey: "pt_lang", redirectOn: "root" },
   },
   app: {

@@ -294,7 +294,7 @@
     "items": {
       "photos": {
         "q": "What do you do with the photos?",
-        "a": "Photos are used only to draw the characters. We send them to an image-processing service, as explained in the photo-processing consent. Once the character sheets are ready, we delete the original photos. We do not accept photos without your consent."
+        "a": "Photos are used only to draw the characters. We send them to an image-processing service, as explained in the photo-processing consent. For successfully completed orders, original photos are deleted only after the full comic has been successfully generated, not after the cover or preview. In paid orders (PAID) and orders with active generation (GENERATING), original photos and character sheets are retained so generation can continue or resume. In cancelled (CANCELLED) or failed (FAILED) orders, original photos are deleted 30 days after the order's last update (updatedAt). An abandoned draft and its files are deleted 30 days after its last update. Character sheets are kept so work can resume; in completed orders (READY), they are deleted 90 days after the order's last update (updatedAt). We do not accept photos without your consent."
       },
       "likeness": {
         "q": "Will the heroes look like us?",
@@ -306,7 +306,7 @@
       },
       "dialogue": {
         "q": "Can I edit the characters’ dialogue?",
-        "a": "Yes. You can edit dialogue and captions at the storyboard step. Text is typeset over the artwork in our font, so there won’t be typos baked into the images."
+        "a": "No. Dialogue and captions are generated as part of the artwork, so you cannot edit them separately at a storyboard step. You can describe your story wishes before generation."
       },
       "children": {
         "q": "Can I make a book about a child?",
@@ -324,7 +324,7 @@
       "sections": [
         {
           "heading": "Provider and subject",
-          "text": "PanelTale creates personalised digital comics and prints books to order. Provider: {'['}ФИО самозанятого{']'}, self-employed person, taxpayer ID {'['}ИНН{']'}. This offer sets out the terms for ordering, payment and delivery."
+          "text": "PanelTale creates personalised digital comics and prints books to order. Provider: Говорухин Илья Владимирович, self-employed person, taxpayer ID 482615582704. This offer sets out the terms for ordering, payment and delivery."
         },
         {
           "heading": "Order and payment",
@@ -352,7 +352,7 @@
       "sections": [
         {
           "heading": "Data controller",
-          "text": "The personal data controller is {'['}ФИО самозанятого{']'}, taxpayer ID {'['}ИНН{']'}, taya.talks.studio{'@'}gmail.com. This policy describes data processing in PanelTale under Russian Federal Law No. 152-FZ of July 27, 2006 On Personal Data."
+          "text": "The personal data controller is Говорухин Илья Владимирович, taxpayer ID 482615582704, taya.talks.studio{'@'}gmail.com. This policy describes data processing in PanelTale under Russian Federal Law No. 152-FZ of July 27, 2006 On Personal Data."
         },
         {
           "heading": "Data needed for an order",
@@ -360,7 +360,7 @@
         },
         {
           "heading": "Photos and generation",
-          "text": "Photos are used only to generate the comic. Images and character descriptions are sent to the AI provider to fulfil the order. Original photos are deleted after generation is complete."
+          "text": "Photos are used only to generate the comic. Images and character descriptions are sent to the AI provider to fulfil the order. For successfully completed orders, original photos are deleted only after the full comic has been successfully generated, not after the cover or preview. In paid orders (PAID) and orders with active generation (GENERATING), original photos and character sheets are retained so generation can continue or resume. In cancelled (CANCELLED) or failed (FAILED) orders, original photos are deleted 30 days after the order's last update (updatedAt). An abandoned draft and its files are deleted 30 days after its last update. Character sheets are kept so generation can resume; in completed orders (READY), they are deleted 90 days after the order's last update (updatedAt). This cleanup does not delete finished pages or PDFs."
         },
         {
           "heading": "Payment",
@@ -389,7 +389,7 @@
         },
         {
           "heading": "Use of photos",
-          "text": "Photos are used only to create the comic. We do not use them in advertising. Original photos are deleted after generation is complete."
+          "text": "Photos are used only to create the comic. We do not use them in advertising. For successfully completed orders, original photos are deleted only after the full comic has been successfully generated, not after the cover or preview. In paid orders (PAID) and orders with active generation (GENERATING), original photos and character sheets are retained so generation can continue or resume. In cancelled (CANCELLED) or failed (FAILED) orders, original photos are deleted 30 days after the order's last update (updatedAt). An abandoned draft and its files are deleted 30 days after its last update. In completed orders (READY), character sheets are deleted 90 days after the order's last update (updatedAt)."
         },
         {
           "heading": "Withdrawing consent",
