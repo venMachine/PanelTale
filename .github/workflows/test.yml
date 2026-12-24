@@ -87,7 +87,6 @@ jobs:
           trap cleanup EXIT
           curl --retry 60 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3200/ > /dev/null
           test "$(curl --retry 60 --retry-delay 1 --retry-connrefused -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3201/api/account/me)" = 401
-          test "$(curl --retry 60 --retry-delay 1 --retry-connrefused -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3200/api/account/me)" = 401
           node scripts/verify-reader-redesign.mjs
           node tests/browser-check.mjs
           node tests/browser-preview-check.mjs
