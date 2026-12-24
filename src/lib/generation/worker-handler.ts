@@ -40,7 +40,7 @@ async function reviewOnce(orderId: string, revision: number, dependencies: FullC
 async function completeBook(orderId: string, revision: number, dependencies: FullComicWorkerDependencies) {
   await db.$transaction([
     db.comicRevision.update({ where: { orderId_revision: { orderId, revision } }, data: { status: "ready", errorReason: null } }),
-    db.order.update({ where: { id: orderId }, data: { status: "READY" } }),
+    db.order.update({ where: { id: orderId }, data: { status: "READY", readyAt: new Date() } }),
   ]);
   return reviewOnce(orderId, revision, dependencies);
 }

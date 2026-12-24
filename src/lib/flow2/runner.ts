@@ -4,6 +4,7 @@ import { storage } from "../storage";
 import { normalizeComicScript, hashComicScript } from "../generation/script-normalize";
 import { parseComicScript, type ComicScript } from "../generation/script";
 import { availabilityFromError } from "../generation/availability";
+import { isGenerationLedgerPersistenceError, isOrderSpendLimitError, runOrderGenerationAttempt } from "../generation/generation-ledger";
 import {
   FLOW2_STORY_MODELS,
   type Flow2StoryInput,
@@ -57,13 +58,22 @@ export async function runFlow2StoryJob(
 
   let lastError: Error | null = null;
 
-  for (const provider of providers.slice(0, FLOW2_STORY_MODELS.length)) {
+  for (const [modelIndex, provider] of providers.slice(0, FLOW2_STORY_MODELS.length).entries()) {
+    let paidAttemptRecorded = false;
     try {
       await progress("checking_model");
+      await provider.checkAvailability?.();
 
       // Попытка написать скрипт через текущего провайдера
       await progress("writing_story");
-      const result = await provider.write(input);
+      const result = await runOrderGenerationAttempt({
+        orderId,
+        kind: "TEXT_STORY",
+        model: provider.modelId,
+        revision,
+        attempt: modelIndex + 1,
+      }, () => provider.write(input));
+      paidAttemptRecorded = true;
 
       // Нормализация и валидация
       await progress("building_panels");
@@ -110,6 +120,7 @@ export async function runFlow2StoryJob(
       return storyJson;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
+      if (paidAttemptRecorded || isOrderSpendLimitError(err) || isGenerationLedgerPersistenceError(err)) break;
 
       // Проверяем доступность: если unavailable — идём к следующей модели
       const availability = availabilityFromError(err);

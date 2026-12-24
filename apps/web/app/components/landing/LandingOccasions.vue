@@ -25,9 +25,9 @@ useGsapReveal(root, (gsap, rootElement) => {
     });
     timeline
       .fromTo(head, { y: -18 }, { y: 0, ease: "none" }, 0)
-      .fromTo(rows[0], { y: 44 }, { y: 0, ease: "none" }, 0)
-      .fromTo(rows[1], { y: 24 }, { y: 0, ease: "none" }, 0)
-      .fromTo(rows[2], { y: 10 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[0]!, { y: 44 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[1]!, { y: 24 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[2]!, { y: 10 }, { y: 0, ease: "none" }, 0)
       .fromTo(leftEdge, { x: -18 }, { x: 0, ease: "none" }, 0)
       .fromTo(rightEdge, { x: 18 }, { x: 0, ease: "none" }, 0);
   });
@@ -48,9 +48,9 @@ useGsapReveal(root, (gsap, rootElement) => {
     });
     timeline
       .fromTo(head, { y: -14 }, { y: 0, ease: "none" }, 0)
-      .fromTo(rows[0], { y: 36 }, { y: 0, ease: "none" }, 0)
-      .fromTo(rows[1], { y: 20 }, { y: 0, ease: "none" }, 0)
-      .fromTo(rows[2], { y: 8 }, { y: 0, ease: "none" }, 0);
+      .fromTo(rows[0]!, { y: 36 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[1]!, { y: 20 }, { y: 0, ease: "none" }, 0)
+      .fromTo(rows[2]!, { y: 8 }, { y: 0, ease: "none" }, 0);
   });
   return () => media.revert();
 });

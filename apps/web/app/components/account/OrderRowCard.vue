@@ -48,12 +48,14 @@ const canRead = computed(() => Boolean(props.order.pageUrls?.length || props.ord
         @click="emit('openReader', order.id)"
       >
         <img
-          :src="order.coverUrl || '/fake-comic/cover.png'"
+          v-if="order.coverUrl"
+          :src="order.coverUrl"
           :alt="t('account.reader.coverAlt', { title: order.title || t('account.untitled') })"
           width="276"
           height="422"
           loading="lazy"
         />
+        <span v-else class="pt-account-order__cover-empty" aria-hidden="true"></span>
       </button>
     </div>
     <div class="pt-account-order__info">

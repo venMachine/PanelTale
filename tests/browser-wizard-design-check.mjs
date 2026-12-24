@@ -2,11 +2,11 @@ import { createRequire } from "node:module";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { resolve } from "node:path";
+import { BASE, EXE, toWebUrl, assertTestGenerationEnabled } from "./browser-config.mjs";
+import { lastLoginUrl } from "./browser-mail.mjs";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
-
-const BASE = process.env.BASE_URL || "http://localhost:3000";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-win64/chrome-headless-shell.exe`;
+assertTestGenerationEnabled();
 const EMAIL = `wizard-design-${Date.now()}@example.com`;
 const TMP = path.resolve("tests/.tmp/figma-wizard");
 const QUERY = "o=valentines&s=superhero&p=20&f=digital";
@@ -16,18 +16,6 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
-
-async function lastLoginUrl(email) {
-  const dir = path.resolve(".data/mail-outbox");
-  for (const file of (await fs.readdir(dir)).filter((name) => name.startsWith("login-")).sort().reverse()) {
-    const data = JSON.parse(await fs.readFile(path.join(dir, file), "utf8"));
-    if (data.to === email) {
-      const url = new URL(data.url);
-      return `${BASE}${url.pathname}${url.search}`;
-    }
-  }
-  throw new Error("no login email");
-}
 
 const approxEqual = (actual, expected, tolerance = 2) => Math.abs(actual - expected) <= tolerance;
 
@@ -46,10 +34,11 @@ try {
   await page.waitForLoadState("networkidle");
   await page.waitForSelector("#login-email", { timeout: 10000 });
   await page.fill("#login-email", EMAIL);
+  const loginRequestedAt = Date.now();
   await page.locator("button[type=submit]").click();
   await page.waitForSelector("text=/письмо|отправили/i", { timeout: 15000 });
-  const loginUrl = await lastLoginUrl(EMAIL);
-  await page.goto(loginUrl, { waitUntil: "domcontentloaded" });
+  const loginUrl = await lastLoginUrl(EMAIL, loginRequestedAt);
+  await page.goto(toWebUrl(loginUrl), { waitUntil: "domcontentloaded" });
   await page.waitForURL(/account/, { timeout: 20000 });
   check("auth: пользователь вошёл", page.url().includes("/account"));
 

@@ -3,12 +3,12 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { BASE, EXE, toWebUrl, assertTestGenerationEnabled } from "./browser-config.mjs";
+import { lastLoginUrl } from "./browser-mail.mjs";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
+assertTestGenerationEnabled();
 const sharp = require("sharp");
-
-const BASE = "http://localhost:3000";
-const EXE = chromium.executablePath();
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082", "hex");
 const EMAIL = `flow2-full-${Date.now()}@example.com`;
 const TMP = path.resolve("tests/.tmp");
@@ -24,18 +24,6 @@ async function pixelHash(filePath) {
     .update(`${info.width}x${info.height}x${info.channels}:`)
     .update(data)
     .digest("hex");
-}
-
-async function lastLoginUrl(email) {
-  const dir = path.resolve(".data/mail-outbox");
-  for (const file of (await fs.readdir(dir)).filter((name) => name.startsWith("login-")).sort().reverse()) {
-    const data = JSON.parse(await fs.readFile(path.join(dir, file), "utf8"));
-    if (data.to === email) {
-      const url = new URL(data.url);
-      return `${BASE}${url.pathname}${url.search}`;
-    }
-  }
-  throw new Error("no login email");
 }
 
 await fs.mkdir(TMP, { recursive: true });
@@ -60,10 +48,11 @@ try {
   await page.locator(".hero__actions a").first().click();
   await page.waitForURL(/login/, { timeout: 15000 });
   await page.fill("#login-email", EMAIL);
+  const loginRequestedAt = Date.now();
   await page.locator("button[type=submit]").click();
   await page.waitForSelector("text=/письмо|отправили/i", { timeout: 15000 });
-  const loginUrl = await lastLoginUrl(EMAIL);
-  await page.goto(loginUrl, { waitUntil: "networkidle" });
+  const loginUrl = await lastLoginUrl(EMAIL, loginRequestedAt);
+  await page.goto(toWebUrl(loginUrl), { waitUntil: "networkidle" });
   await page.waitForURL(/account/, { timeout: 20000 });
   check("auth: пользователь вошёл в кабинет", page.url().includes("/account"));
 

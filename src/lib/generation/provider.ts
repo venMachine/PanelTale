@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { AITunnelError, generateImageOnce, NO_TEXT_SUFFIX } from "../aitunnel";
+import { assertGenerationProviderAllowed } from "../env";
 import { sniffImage } from "../image";
 import { storage } from "../storage";
 import { assertProfileForProduct, resolveProductionProfile, type ProductionProfile } from "./profile";
@@ -181,6 +182,7 @@ export class AitunnelPreviewProvider implements PreviewProvider {
 }
 
 export function getPreviewProvider(options: { profile?: ProductionProfile; explicitStart?: boolean } = {}): PreviewProvider {
+  assertGenerationProviderAllowed();
   // В этапе реальных платных запросов нет: aitunnel-адаптер объявлен, но не вызывается.
   if (process.env.GENERATION_PROVIDER === "aitunnel") return new AitunnelPreviewProvider(options);
   // Тестовый рычаг для проверки обработки ошибок без платных запросов.

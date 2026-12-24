@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import WizardShell from "~/components/wizard/WizardShell.vue";
 import { STYLES } from "~/data/catalog";
+import type { ComicStyleId } from "~/data/pricing";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -9,7 +10,7 @@ useBookDraft();
 
 const selectedStyle = ref(styleId.value);
 const displayedStyle = ref(styleId.value);
-const incomingStyle = ref<string | null>(null);
+const incomingStyle = ref<ComicStyleId | null>(null);
 const styleButtons = ref<HTMLButtonElement[]>([]);
 const currentLayer = ref<HTMLElement | null>(null);
 const incomingLayer = ref<HTMLElement | null>(null);
@@ -72,7 +73,7 @@ watch(styleId, (id) => {
   showStyle(id);
 });
 
-async function showStyle(id: string) {
+async function showStyle(id: ComicStyleId) {
   if ((id === displayedStyle.value && !incomingStyle.value) || id === incomingStyle.value) return;
   if (!motion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     styleTimeline?.kill();
@@ -124,7 +125,7 @@ async function showStyle(id: string) {
     .to(incomingTagline.value, { opacity: 1, y: 0, duration: 0.22 }, mobile ? 0.14 : 0.64);
 }
 
-function selectStyle(id: string) {
+function selectStyle(id: ComicStyleId) {
   selectedStyle.value = id;
   showStyle(id);
   router.replace(bookPath("/create/style", { s: id }));
@@ -182,7 +183,7 @@ function onKeydown(event: KeyboardEvent) {
                   :widths="[320, 640]"
                   :width="640"
                   :height="954"
-                  sizes="250px"
+                  sizes="220px"
                   :alt="t('styles.imageAlt', { name: displayedName })"
                   eager
                 />
@@ -206,7 +207,7 @@ function onKeydown(event: KeyboardEvent) {
                   :widths="[320, 640]"
                   :width="640"
                   :height="954"
-                  sizes="250px"
+                  sizes="220px"
                   alt=""
                   eager
                 />
@@ -314,7 +315,6 @@ function onKeydown(event: KeyboardEvent) {
   height: 391px;
   padding: 0;
   border: 0;
-  background: var(--vermilion);
 }
 .style-stage__book::after {
   display: none;
@@ -611,19 +611,19 @@ function onKeydown(event: KeyboardEvent) {
     height: auto;
   }
   .style-stage {
-    top: -32px;
-    height: calc(100% + 64px);
+    top: -24px;
+    height: calc(100% + 48px);
   }
   .style-stage__book {
-    top: 240px;
-    width: 150px;
-    height: 220px;
+    top: 280px;
+    width: 240px;
+    height: 353px;
   }
   .style-stage__cover,
   .style-stage__cover :deep(picture),
   .style-stage__cover :deep(img) {
-    width: 134px;
-    height: 204px;
+    width: 210px;
+    height: 315px;
   }
   .style-panel {
     margin-top: 48px;

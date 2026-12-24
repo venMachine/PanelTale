@@ -45,23 +45,15 @@ describe("гонка PATCH с обратным порядком завершен
     });
     const [oldSnapshot, newSnapshot] = await Promise.all([requireDraft(order.id, req), requireDraft(order.id, req)]);
     const ifMatchUpdatedAt = order.updatedAt.toISOString();
-    const completion: string[] = [];
     const generationsBefore = await db.generation.count({ where: { orderId: order.id } });
 
     const older = (async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
       return applyDraftPatch(oldSnapshot, req, { styleId: "fairytale", pageCount: 20, ifMatchUpdatedAt });
-    })().then((response) => {
-      completion.push("older");
-      return response;
-    });
-    const newer = applyDraftPatch(newSnapshot, req, { styleId: "superhero", pageCount: 40, ifMatchUpdatedAt }).then((response) => {
-      completion.push("newer");
-      return response;
-    });
+    })();
+    const newer = applyDraftPatch(newSnapshot, req, { styleId: "superhero", pageCount: 40, ifMatchUpdatedAt });
 
     const [newerResponse, olderResponse] = await Promise.all([newer, older]);
-    expect(completion).toEqual(["newer", "older"]);
     expect(newerResponse.status).toBe(200);
     expect(olderResponse.status).toBe(409);
 

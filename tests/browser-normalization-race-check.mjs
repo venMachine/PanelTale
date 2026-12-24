@@ -1,28 +1,15 @@
 import { createRequire } from "node:module";
-import { promises as fs } from "node:fs";
-import path, { resolve } from "node:path";
+import { resolve } from "node:path";
+import { BASE, API, EXE, toWebUrl } from "./browser-config.mjs";
+import { lastLoginUrl } from "./browser-mail.mjs";
 
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
-const BASE = "http://localhost:3210";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 };
-
-async function lastLoginUrl(email) {
-  const dir = path.resolve(".data/mail-outbox");
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    for (const file of (await fs.readdir(dir)).filter((name) => name.startsWith("login-")).sort().reverse()) {
-      const data = JSON.parse(await fs.readFile(path.join(dir, file), "utf8"));
-      if (data.to === email) return data.url;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error("no login email");
-}
 
 const browser = await chromium.launch({ headless: true, executablePath: EXE });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -34,15 +21,15 @@ page.on("request", (request) => {
 });
 
 async function readDraft() {
-  return page.evaluate(async () => {
+  return page.evaluate(async (api) => {
     const ref = JSON.parse(localStorage.getItem("pt_draft_ref") || "{}");
     if (!ref.id) return null;
-    const response = await fetch(`http://localhost:3100/api/drafts/${ref.id}`, {
+    const response = await fetch(`${api}/api/drafts/${ref.id}`, {
       credentials: "include",
       headers: ref.token ? { "x-draft-token": ref.token } : {},
     });
     return response.ok ? (await response.json()).draft : null;
-  });
+  }, API);
 }
 
 function query() {
@@ -128,9 +115,10 @@ check("гонка: последний выбор сохранился после
 const email = `race-${Date.now()}@example.com`;
 await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
 await page.fill("#login-email", email);
+const loginRequestedAt = Date.now();
 await page.locator("button[type=submit]").click();
-const loginUrl = await lastLoginUrl(email);
-await page.goto(loginUrl.replace("localhost:3000", "localhost:3210"), { waitUntil: "networkidle" });
+const loginUrl = await lastLoginUrl(email, loginRequestedAt);
+await page.goto(toWebUrl(loginUrl), { waitUntil: "networkidle" });
 await page.waitForSelector(".order-row", { timeout: 15000 });
 await page.locator(".pt-account-continue").click();
 await page.waitForSelector("#page-count-select", { timeout: 15000 });

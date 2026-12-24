@@ -7,6 +7,7 @@ import { type BookFormat, type ComicStyleId } from "../data/pricing";
 
 export function useBookQuery() {
   const route = useRoute();
+  const config = useRuntimeConfig();
   const { locale } = useI18n();
   const localePath = useNuxtApp().$localePath as (target: { path: string; query: LocationQueryRaw }) => string;
 
@@ -26,7 +27,7 @@ export function useBookQuery() {
     return parsePageCount(route.query.p) ?? Number.NaN;
   });
   const pageCountValid = computed(() => styleQueryValid.value && isAllowedPageCount(styleId.value, pageCount.value));
-  const printAvailable = computed(() => locale.value === "ru");
+  const printAvailable = computed(() => locale.value === "ru" && config.public.printEnabled === true);
   const format = computed<BookFormat>(() => (route.query.f === "print" && printAvailable.value ? "print" : "digital"));
   const configurationValid = computed(() => occasionQueryValid.value && styleQueryValid.value && pageCountValid.value);
 

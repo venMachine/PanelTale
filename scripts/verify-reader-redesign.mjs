@@ -1,38 +1,29 @@
 // Regression-проверка reader modal на настоящем Nuxt account reader.
 // Требует запущенный Nuxt dev-сервер: cd apps/web && npm run dev (порт 3000).
 // Запуск: node scripts/verify-reader-redesign.mjs
-// Другой адрес: READER_BASE_URL=http://localhost:3000 node scripts/verify-reader-redesign.mjs
+// Другой адрес: PANELTALE_WEB_URL=http://localhost:3000 node scripts/verify-reader-redesign.mjs
 // API мокается через page.route, включая GET /api/account/orders/{id}/pages;
 // mock payload передаёт реальные /fake-comic/*.png, UI лишь отображает payload.
-import { chromium } from "playwright-core";
-import { readFileSync, mkdirSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { createRequire } from "node:module";
+import { readFileSync, mkdirSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BASE, EXE } from "../tests/browser-config.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname, "..");
-const BASE = process.env.READER_BASE_URL || "http://localhost:3000";
 const SHOT_DIR = join(rootDir, "tests/.tmp/reader-redesign");
-
-const EXE_CANDIDATES = [
-  join(process.env.USERPROFILE || "", "AppData/Local/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-win64/chrome-headless-shell.exe"),
-  join(process.env.USERPROFILE || "", "AppData/Local/ms-playwright/chromium-1260/chrome-win64/chrome.exe"),
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-];
-const EXE = EXE_CANDIDATES.find((p) => p && existsSync(p));
-if (!EXE) {
-  console.error("FAIL: Chrome/Chromium executable not found");
-  process.exit(1);
-}
+const require = createRequire(resolve(process.cwd(), "package.json"));
+const { chromium } = require("playwright-core");
 
 const ru = JSON.parse(readFileSync(join(rootDir, "apps/web/i18n/locales/ru.json"), "utf-8"));
 const ZOOM_IN_LABEL = ru.account.reader.zoomIn;
 const ZOOM_FIT_LABEL = ru.account.reader.zoomFit;
 
 const ORDERS = [
-  { id: "ord-6", title: "Семейный подарок", status: "READY", occasion: "birthday", styleId: "superhero", productKind: "DIGITAL", pageCount: 6, currentStep: null, updatedAt: "2026-12-10T10:00:00.000Z", generation: null },
-  { id: "ord-2", title: "Короткая история", status: "READY", occasion: "newyear", styleId: "manga", productKind: "DIGITAL", pageCount: 2, currentStep: null, updatedAt: "2026-12-11T10:00:00.000Z", generation: null },
-  { id: "ord-long", title: "Очень длинное название комикса про Аврору и Джессику, которые спасают город в канун Дня святого Валентина и всё равно успевают на свидание", status: "READY", occasion: "valentines", styleId: "superhero", productKind: "PRINT", pageCount: 6, currentStep: null, updatedAt: "2026-12-12T10:00:00.000Z", generation: null },
+  { id: "ord-6", title: "Семейный подарок", status: "READY", occasion: "birthday", styleId: "superhero", productKind: "DIGITAL", pageCount: 6, currentStep: null, updatedAt: "2026-12-10T10:00:00.000Z", generation: null, coverUrl: "/fake-comic/cover.png" },
+  { id: "ord-2", title: "Короткая история", status: "READY", occasion: "newyear", styleId: "manga", productKind: "DIGITAL", pageCount: 2, currentStep: null, updatedAt: "2026-12-11T10:00:00.000Z", generation: null, coverUrl: "/fake-comic/cover.png" },
+  { id: "ord-long", title: "Очень длинное название комикса про Аврору и Джессику, которые спасают город в канун Дня святого Валентина и всё равно успевают на свидание", status: "READY", occasion: "valentines", styleId: "superhero", productKind: "PRINT", pageCount: 6, currentStep: null, updatedAt: "2026-12-12T10:00:00.000Z", generation: null, coverUrl: "/fake-comic/cover.png" },
 ];
 
 const VIEWPORTS = [
@@ -78,8 +69,8 @@ async function readerState(page) {
       wrap: wrap ? { ...rect(wrap), clientW: wrap.clientWidth, clientH: wrap.clientHeight, scrollW: wrap.scrollWidth, scrollH: wrap.scrollHeight } : null,
       body: rect(q(".pt-reader__body")),
       shell: rect(q(".pt-reader__shell")),
-      prevDisabled: q(".pt-reader__arrow--prev")?.disabled ?? null,
-      nextDisabled: q(".pt-reader__arrow--next")?.disabled ?? null,
+      prevDisabled: document.querySelectorAll(".pt-reader__nav-btn")[0]?.disabled ?? null,
+      nextDisabled: document.querySelectorAll(".pt-reader__nav-btn")[1]?.disabled ?? null,
       thumbs: thumbs.length,
       activeThumb: thumbs.findIndex((t) => t.classList.contains("pt-reader__thumb--active")),
       zoomLabel: q(".pt-reader__zoom")?.getAttribute("aria-label") ?? null,
@@ -87,10 +78,17 @@ async function readerState(page) {
   });
 }
 
-const waitImageReady = (page) => page.waitForFunction(() => {
-  const i = document.querySelector(".pt-reader__image");
-  return !!i && i.complete && i.naturalWidth > 0 && i.getClientRects().length > 0;
-}, { timeout: 15000 });
+const waitImageReady = async (page) => {
+  try {
+    await page.waitForFunction(() => {
+      const i = document.querySelector(".pt-reader__image");
+      return !!i && i.complete && i.naturalWidth > 0 && i.getClientRects().length > 0;
+    }, null, { timeout: 15000 });
+  } catch (error) {
+    console.error("Image wait failed; reader state:", JSON.stringify(await readerState(page)));
+    throw error;
+  }
+};
 
 async function openOrder(page, id) {
   await page.click(`[data-order-id="${id}"] .pt-account-order__title-btn`);
@@ -121,6 +119,14 @@ async function runViewport(browser, vp) {
   await context.addCookies([{ name: "pt_lang", value: "ru", url: BASE }]);
   await context.route("**/api/account/me", (route) => route.fulfill({ json: { email: "reader-test@example.com", csrfToken: "test-csrf" } }));
   await context.route("**/api/account/orders", (route) => route.fulfill({ json: { orders: ORDERS } }));
+  await context.route("**/fake-comic/*", (route) => {
+    const name = new URL(route.request().url()).pathname.split("/").pop();
+    if (name !== "cover.png" && name !== "page-1.png") return route.abort();
+    return route.fulfill({
+      path: join(rootDir, "apps/web/public/fake-comic", name),
+      contentType: "image/png",
+    });
+  });
   const pagesRequests = [];
   await context.route("**/api/account/orders/*/pages", (route) => {
     const id = new URL(route.request().url()).pathname.split("/")[4];
@@ -150,8 +156,12 @@ async function runViewport(browser, vp) {
   check(P("image без clipping (внутри wrapper)"), contained, `img ${s.img.w.toFixed(0)}x${s.img.h.toFixed(0)} @(${s.img.x.toFixed(0)},${s.img.y.toFixed(0)}), wrap ${s.wrap.w.toFixed(0)}x${s.wrap.h.toFixed(0)}`);
   if (vp.width <= 767) {
     check(P("mobile: страница использует почти всю ширину"), s.img.w / vp.width >= 0.85, `img ${s.img.w.toFixed(0)}px / ${vp.width}px = ${(s.img.w / vp.width * 100).toFixed(1)}%`);
-    const arrow = await page.locator(".pt-reader__arrow--next").boundingBox();
-    check(P("mobile: arrows 44px поверх body"), near(arrow.width, 44, 0.5) && near(arrow.height, 44, 0.5), `${arrow.width}x${arrow.height}`);
+    const arrow = await page.locator(".pt-reader__footer .pt-reader__nav-btn").last().boundingBox();
+    check(P("mobile: arrows имеют touch-область минимум 44px внутри shell"),
+      arrow.width >= 44 && arrow.height >= 44
+        && arrow.x >= s.shell.x && arrow.x + arrow.width <= s.shell.x + s.shell.w
+        && arrow.y >= s.shell.y && arrow.y + arrow.height <= s.shell.y + s.shell.h,
+      JSON.stringify({ arrow, shell: s.shell }));
   } else {
     check(P("desktop: страница использует почти всю высоту body"), s.img.h / s.body.h >= 0.85, `img ${s.img.h.toFixed(0)}px / body ${s.body.h.toFixed(0)}px = ${(s.img.h / s.body.h * 100).toFixed(1)}%`);
   }
@@ -229,6 +239,8 @@ async function runViewport(browser, vp) {
     let ts = await readerState(page);
     check(P("swipe left листает вперёд"), ts.counter === "2 / 6", `1 / 6 -> ${ts.counter}`);
     await swipe(page, cdp, wr.x + 70, cy, wr.x + wr.w - 70, cy);
+    check(P("swipe right не вызывает навигацию браузера"), page.url().startsWith(BASE), page.url());
+    if (!page.url().startsWith(BASE)) throw new Error(`Swipe right navigated away: ${page.url()}`);
     await waitImageReady(page);
     ts = await readerState(page);
     check(P("swipe right листает назад"), ts.counter === "1 / 6", `2 / 6 -> ${ts.counter}`);
@@ -292,10 +304,13 @@ async function runViewport(browser, vp) {
   await context.close();
 }
 
-const browser = await chromium.launch({ headless: true, executablePath: EXE, args: ["--disable-gpu", "--no-sandbox"] });
+const browser = await chromium.launch({ headless: true, executablePath: EXE || chromium.executablePath(), args: ["--disable-gpu", "--no-sandbox"] });
 mkdirSync(SHOT_DIR, { recursive: true });
 try {
-  for (const vp of VIEWPORTS) await runViewport(browser, vp);
+  const selectedViewport = process.env.PANELTALE_READER_VIEWPORT;
+  for (const vp of VIEWPORTS.filter((item) => !selectedViewport || item.name === selectedViewport)) {
+    await runViewport(browser, vp);
+  }
 } finally {
   await browser.close();
 }

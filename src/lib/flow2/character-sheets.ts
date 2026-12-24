@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { db } from "../db";
 import { storage } from "../storage";
 import { createAdminEvent } from "../admin-events";
+import { isGenerationLedgerPersistenceError, isOrderSpendLimitError, runOrderGenerationAttempt } from "../generation/generation-ledger";
 import type { Flow2ImageProvider } from "./image-provider";
 import { assertImagePromptClean } from "./image-prompts";
 
@@ -78,14 +79,21 @@ export async function ensureCharacterSheets(
       });
 
       assertImagePromptClean(prompt);
-      const artifact = await provider.generate({
+      const artifact = await runOrderGenerationAttempt({
+        orderId: order.id,
+        kind: "CHARACTER_SHEET",
+        model: provider.modelId,
+        revision: context.revision ?? 0,
+        pageNumber: -1,
+        targetId: character.id,
+      }, () => provider.generate({
         prompt,
         modelId: provider.modelId,
         resolution: "2K",
         aspectRatio: "3:2",
         pageNumber: -1,
         references: refs,
-      });
+      }));
 
       const normalizedImage = await sharp(artifact.image).png().toBuffer();
       const sheetKey = `orders/${order.id}/sheets/char-${character.id}.png`;
@@ -98,6 +106,7 @@ export async function ensureCharacterSheets(
 
       sheetsGenerated++;
     } catch (err) {
+      if (isOrderSpendLimitError(err) || isGenerationLedgerPersistenceError(err)) throw err;
       sheetsFailed++;
       const reason = err instanceof Error ? err.message.slice(0, 200) : "unknown";
       await createAdminEvent({

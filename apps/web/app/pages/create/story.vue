@@ -1,55 +1,25 @@
 <script setup lang="ts">
 import WizardShell from "~/components/wizard/WizardShell.vue";
-import { useBookDraft } from "~/composables/useBookDraft";
-
-type StoryStatus =
-  | "idle"
-  | "checking_model"
-  | "writing_story"
-  | "building_panels"
-  | "saving"
-  | "story_ready"
-  | "story_error"
-  | "story_stale";
+import { clearStoredBookDraft, useBookDraft } from "~/composables/useBookDraft";
+import { createStoryPollingController, shouldShowAttemptRecovery, type StoryStatus } from "~/composables/useStoryPolling";
 
 const { t } = useI18n();
-const { bookPath, occasionId, styleId } = useBookQuery();
+const localePath = useLocalePath();
+const { bookPath } = useBookQuery();
 const { draft, syncError } = useBookDraft();
 const { csrfToken } = useAuth();
 const config = useRuntimeConfig();
 const apiBase = (config.public.apiBase as string) || "";
 
-const status = ref<StoryStatus>("idle");
-const attempts = ref(0);
-const title = ref("");
-const logline = ref("");
-const errorText = ref("");
-const polling = ref(false);
-let pollTimer: ReturnType<typeof setTimeout> | null = null;
-
-const MAX_ATTEMPTS = 1;
-
-const occasionImage = computed(() => `occasion-${occasionId.value}`);
-const styleImage = computed(() => `stylecover-${styleId.value}`);
 const backPath = computed(() => bookPath("/create/heroes"));
 const nextPath = computed(() => bookPath("/preview"));
+const localError = ref("");
 
-const canGenerate = computed(() => draft.wishes.trim().length > 0 && !polling.value && attempts.value < MAX_ATTEMPTS);
-const canProceed = computed(() => status.value === "story_ready");
-
-const progressSteps: StoryStatus[] = ["checking_model", "writing_story", "building_panels", "saving"];
-const currentProgressIndex = computed(() => {
-  const idx = progressSteps.indexOf(status.value);
-  return idx >= 0 ? idx : -1;
-});
-
-useHead({ title: () => `${t("create.story.title")} | PanelTale` });
-
-function authHeaders() {
+function authHeaders(): Record<string, string> {
   return csrfToken.value ? { "x-pt-csrf": csrfToken.value } : {};
 }
 
-function draftHeaders() {
+function draftHeaders(): Record<string, string> {
   const raw = localStorage.getItem("pt_draft_ref");
   if (!raw) return {};
   try {
@@ -70,160 +40,57 @@ function getDraftRef(): { id: string; token: string } | null {
   }
 }
 
+const storyPolling = createStoryPollingController({
+  draftId: "",
+  getDraftId: () => getDraftRef()?.id ?? "",
+  apiBase,
+  getHeaders: () => ({ ...authHeaders(), ...draftHeaders() }),
+  getWishes: () => draft.wishes,
+  translate: (key, params) => params ? t(`create.story.errors.${key}`, params) : t(`create.story.errors.${key}`),
+});
+
+const status = computed(() => storyPolling.state.status);
+const title = computed(() => storyPolling.state.title);
+const logline = computed(() => storyPolling.state.logline);
+const polling = computed(() => storyPolling.state.polling);
+const errorText = computed(() => localError.value || storyPolling.state.errorText);
+const canGenerate = storyPolling.canGenerate;
+const attemptsExhausted = storyPolling.attemptsExhausted;
+const maxAttemptsMessage = computed(() => t("create.story.errors.maxAttempts"));
+const showAttemptLimit = computed(() => shouldShowAttemptRecovery(status.value, polling.value, attemptsExhausted.value) && errorText.value !== maxAttemptsMessage.value);
+const showNewDraft = computed(() => shouldShowAttemptRecovery(status.value, polling.value, attemptsExhausted.value));
+const canProceed = computed(() => status.value === "story_ready");
+
+const progressSteps: StoryStatus[] = ["checking_model", "writing_story", "building_panels", "saving"];
+const currentProgressIndex = computed(() => {
+  if (status.value === "queued") return 0;
+  const idx = progressSteps.indexOf(status.value);
+  return idx >= 0 ? idx : -1;
+});
+
+useHead({ title: () => `${t("create.story.title")} | PanelTale` });
+
 async function startGeneration() {
-  if (!canGenerate.value) return;
-  const ref = getDraftRef();
-  if (!ref) {
-    errorText.value = t("create.story.errors.noDraft");
+  localError.value = "";
+  if (!getDraftRef()) {
+    localError.value = t("create.story.errors.noDraft");
     return;
   }
-
-  errorText.value = "";
-  status.value = "checking_model";
-  polling.value = true;
-  attempts.value += 1;
-
-  try {
-    const res = await fetch(`${apiBase}/api/drafts/${ref.id}/story/generate`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "content-type": "application/json",
-        ...authHeaders(),
-        ...draftHeaders(),
-      },
-      body: JSON.stringify({ wishes: draft.wishes }),
-    });
-
-    if (!res.ok) {
-      status.value = "story_error";
-      errorText.value = t("create.story.errors.generateFailed", { status: res.status });
-      polling.value = false;
-      return;
-    }
-
-    void pollStatus(ref.id);
-  } catch {
-    status.value = "story_error";
-    errorText.value = t("create.story.errors.network");
-    polling.value = false;
-  }
+  await storyPolling.startGeneration();
 }
 
-async function pollStatus(draftId: string) {
-  const ref = getDraftRef();
-  if (!ref) return;
-
-  const headers: Record<string, string> = {
-    ...authHeaders(),
-    ...draftHeaders(),
-  };
-
-  async function tick() {
-    try {
-      const res = await fetch(`${apiBase}/api/drafts/${draftId}/story`, {
-        credentials: "include",
-        headers,
-      });
-
-      if (!res.ok) {
-        if (res.status === 404) {
-          pollTimer = setTimeout(tick, 2000);
-          return;
-        }
-        status.value = "story_error";
-        errorText.value = t("create.story.errors.pollFailed");
-        polling.value = false;
-        return;
-      }
-
-      const data = (await res.json()) as {
-        status: StoryStatus;
-        title?: string;
-        logline?: string;
-        error?: string;
-      };
-
-      if (data.status === "story_ready") {
-        status.value = "story_ready";
-        title.value = data.title || "";
-        logline.value = data.logline || "";
-        polling.value = false;
-        return;
-      }
-
-      if (data.status === "story_error") {
-        status.value = "story_error";
-        errorText.value = data.error || t("create.story.errors.generateFailed", { status: "error" });
-        polling.value = false;
-        return;
-      }
-
-      if (["checking_model", "writing_story", "building_panels", "saving"].includes(data.status)) {
-        status.value = data.status;
-        pollTimer = setTimeout(tick, 1500);
-        return;
-      }
-
-      pollTimer = setTimeout(tick, 2000);
-    } catch {
-      status.value = "story_error";
-      errorText.value = t("create.story.errors.network");
-      polling.value = false;
-    }
-  }
-
-  await tick();
+function startNewDraft() {
+  storyPolling.stop();
+  clearStoredBookDraft(localStorage);
+  window.location.assign(localePath("/create/occasion"));
 }
 
-function restoreFromStatus() {
-  const ref = getDraftRef();
-  if (!ref) return;
-
-  const headers: Record<string, string> = {
-    ...authHeaders(),
-    ...draftHeaders(),
-  };
-
-  fetch(`${apiBase}/api/drafts/${ref.id}/story`, {
-    credentials: "include",
-    headers,
-  })
-    .then((res) => {
-      if (!res.ok) return null;
-      return res.json() as Promise<{
-        status: StoryStatus;
-        title?: string;
-        logline?: string;
-      }>;
-    })
-    .then((data) => {
-      if (!data) return;
-      if (data.status === "story_ready") {
-        status.value = "story_ready";
-        title.value = data.title || "";
-        logline.value = data.logline || "";
-      } else if (data.status === "story_stale") {
-        status.value = "story_stale";
-        errorText.value = t("create.story.errors.stale");
-        polling.value = false;
-      } else if (["checking_model", "writing_story", "building_panels", "saving"].includes(data.status)) {
-        status.value = data.status;
-        polling.value = true;
-        void pollStatus(ref.id);
-      }
-    })
-    .catch(() => {
-      // silent
-    });
-}
-
-onMounted(() => {
-  restoreFromStatus();
+onMounted(async () => {
+  if (getDraftRef()) await storyPolling.restore();
 });
 
 onBeforeUnmount(() => {
-  if (pollTimer) clearTimeout(pollTimer);
+  storyPolling.stop();
 });
 </script>
 
@@ -266,6 +133,14 @@ onBeforeUnmount(() => {
           >
             <AppIcon name="sparkle" :size="12" />{{ t("create.story.generate") }}
           </button>
+          <button
+            v-if="showNewDraft"
+            type="button"
+            class="story-generate story-new-draft"
+            @click="startNewDraft"
+          >
+            {{ t("create.story.newDraft") }}
+          </button>
         </div>
 
         <div v-if="polling || status === 'story_ready'" class="story-progress" aria-live="polite">
@@ -292,6 +167,7 @@ onBeforeUnmount(() => {
 
         <p v-if="errorText" class="story-error" aria-live="polite">{{ errorText }}</p>
         <p v-else-if="syncError && !polling" class="story-error" aria-live="polite">{{ t("create.story.errors.network") }}</p>
+        <p v-if="showAttemptLimit" class="story-error" aria-live="polite">{{ maxAttemptsMessage }}</p>
       </section>
     </div>
   </WizardShell>

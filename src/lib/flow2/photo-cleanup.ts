@@ -1,21 +1,11 @@
 import { db } from "../db";
 import { storage } from "../storage";
+import { flushStorageDeletions, stageUnusedPhotoKeys } from "../storage-deletion";
 
 /**
- * Удаление только raw photoKeys из storage после успешной генерации.
- *
- * Вызывается после assertComicRevisionComplete и до финального READY.
- * При interrupted НЕ вызывается.
- *
- * Для каждого Character:
- * - Удаляет все photoKeys из storage
- * - Очищает photoKeys=[]
- * - Выставляет photosDeletedAt=now
- * - sheetKey НЕ удаляется (ни из storage, ни из БД) — он нужен для references
- *
- * deletedSheets всегда 0 для совместимости с существующими тестами.
+ * После успешной генерации DB сначала забывает raw photoKeys, затем storage
+ * удаляет только неиспользуемые объекты через durable retry. sheetKey сохраняется.
  */
-
 export interface PhotoCleanupResult {
   deletedPhotos: number;
   deletedSheets: number;
@@ -23,33 +13,34 @@ export interface PhotoCleanupResult {
 }
 
 export async function runFlow2PhotoCleanup(orderId: string): Promise<PhotoCleanupResult> {
-  const characters = await db.character.findMany({
-    where: { orderId },
-    select: { id: true, photoKeys: true, sheetKey: true, photosDeletedAt: true },
+  const result = await db.$transaction(async (tx) => {
+    const characters = await tx.character.findMany({
+      where: { orderId },
+      select: { id: true, photoKeys: true, photosDeletedAt: true },
+    });
+    const pending = characters.filter((character) => !character.photosDeletedAt);
+    for (const character of pending) {
+      await tx.character.update({
+        where: { id: character.id },
+        data: { photoKeys: [], photosDeletedAt: new Date() },
+      });
+    }
+    const staged = await stageUnusedPhotoKeys(tx, pending.flatMap((character) => character.photoKeys));
+    return {
+      deletedPhotos: pending.reduce((sum, character) => sum + character.photoKeys.length, 0),
+      deletedSheets: 0,
+      charactersProcessed: pending.length,
+      staged,
+    };
   });
 
-  let deletedPhotos = 0;
-
-  for (const character of characters) {
-    if (character.photosDeletedAt) continue;
-
-    for (const key of character.photoKeys) {
-      await storage().delete(key);
-      deletedPhotos++;
-    }
-
-    await db.character.update({
-      where: { id: character.id },
-      data: {
-        photoKeys: [],
-        photosDeletedAt: new Date(),
-      },
-    });
-  }
-
+  await flushStorageDeletions(db, storage(), {
+    keys: result.staged,
+    onError: (key, error) => console.error("[flow2-photo-cleanup] storage deletion deferred", { key, error }),
+  });
   return {
-    deletedPhotos,
-    deletedSheets: 0,
-    charactersProcessed: characters.filter((c) => !c.photosDeletedAt).length,
+    deletedPhotos: result.deletedPhotos,
+    deletedSheets: result.deletedSheets,
+    charactersProcessed: result.charactersProcessed,
   };
 }

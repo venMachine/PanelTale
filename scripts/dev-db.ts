@@ -1,17 +1,19 @@
 /**
  * Встроенный PostgreSQL для локальной разработки без Docker.
- * Порт 54329, данные в .data/pg. Ctrl+C — остановка.
+ * Порт из DATABASE_URL (по умолчанию 54329), каталог данных задаёт PANELTALE_DB_DIR.
  */
+import "dotenv/config";
 import EmbeddedPostgres from "embedded-postgres";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { resolveDevDbConfig } from "./dev-db-config";
 
-const dataDir = path.resolve(".data/pg");
+const { dataDir, port } = resolveDevDbConfig();
 const pg = new EmbeddedPostgres({
   databaseDir: dataDir,
   user: "paneltale",
   password: "paneltale",
-  port: 54329,
+  port,
   persistent: true,
 });
 
@@ -20,7 +22,7 @@ async function main() {
   if (fresh) await pg.initialise();
   await pg.start();
   if (fresh) await pg.createDatabase("paneltale");
-  console.log("Postgres: postgresql://paneltale:paneltale@localhost:54329/paneltale");
+  console.log(`Postgres: postgresql://paneltale:***@localhost:${port}/paneltale`);
   const stop = async () => {
     await pg.stop();
     process.exit(0);

@@ -4,6 +4,14 @@ import { FakeFlow2ImageProvider } from "./image-provider";
 import { storeGeneratedPage, type StoredGeneratedPage } from "./render-page";
 import { runVlmQa, buildVlmPanelContext, type VlmReviewer, type VlmQaCostEntry } from "./vlm-qa";
 import { createAdminEvent } from "../admin-events";
+import { envFlagEnabled } from "../env";
+import {
+  isGenerationLedgerPersistenceError,
+  isOrderSpendLimitError,
+  PaidGenerationPostProcessingError,
+  runOrderGenerationAttempt,
+  updateOrderGenerationAttemptsMetadata,
+} from "../generation/generation-ledger";
 
 export type { VlmQaCostEntry } from "./vlm-qa";
 
@@ -22,6 +30,8 @@ export interface GenerateWithVlmOptions {
   vlmReviewer?: VlmReviewer;
   maxRetries?: number;
   context?: string;
+  beforeAttempt?: () => Promise<void>;
+  requestMeta?: Record<string, unknown>;
 }
 
 export interface GenerateWithVlmResult {
@@ -75,22 +85,34 @@ function toSafeDbText(text: string, maxLen = 400): string {
 export async function generateWithVlm(options: GenerateWithVlmOptions): Promise<GenerateWithVlmResult> {
   const maxRetries = options.maxRetries ?? getVlmMaxRetries();
   const allVlmCosts: VlmQaCostEntry[] = [];
+  const generationIds: string[] = [];
   let best: Candidate | null = null;
   let nextRetryInstruction: string | undefined;
-  const shouldRunVlm = vlmEnabled(options) || process.env.VLM_QA_REQUIRED === "1";
+  const shouldRunVlm = vlmEnabled(options) || envFlagEnabled(process.env.VLM_QA_REQUIRED);
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const prompt = nextRetryInstruction
       ? `${options.prompt}\n\nRETRY INSTRUCTION: ${nextRetryInstruction}`
       : options.prompt;
-    const artifact = await options.provider.generate({
+    await options.beforeAttempt?.();
+    const artifact = await runOrderGenerationAttempt({
+      orderId: options.orderId,
+      kind: options.pageNumber === 0 ? "COVER" : "PANEL",
+      model: options.modelId,
+      revision: options.revision,
+      attempt: attempt + 1,
+      pageNumber: options.pageNumber,
+      requestMeta: options.requestMeta,
+      onCreated: (id) => generationIds.push(id),
+    }, () => options.provider.generate({
       prompt,
       modelId: options.modelId,
       resolution: options.resolution,
       aspectRatio: options.aspectRatio,
       pageNumber: options.pageNumber,
       references: options.references,
-    });
+    }));
+    try {
     const stored = await storeGeneratedPage(artifact.image, {
       orderId: options.orderId,
       revision: options.revision,
@@ -99,6 +121,7 @@ export async function generateWithVlm(options: GenerateWithVlmOptions): Promise<
 
     const issues: string[] = [];
     if (shouldRunVlm) {
+      await options.beforeAttempt?.();
       const qaContext = buildVlmPanelContext(options.panels, options.context ?? `Page ${options.pageNumber}`);
       const stageB = await runVlmQa(stored.pageImage, "B", qaContext, {
         reviewer: options.vlmReviewer,
@@ -119,6 +142,10 @@ export async function generateWithVlm(options: GenerateWithVlmOptions): Promise<
 
     const candidate: Candidate = { artifact, stored, retryCount: attempt, issues };
     if (!issues.length) {
+      await updateOrderGenerationAttemptsMetadata(generationIds, {
+        ...(allVlmCosts.length ? { vlm: allVlmCosts } : {}),
+        ...(attempt > 0 ? { retryCount: attempt } : {}),
+      });
       return {
         artifact,
         renderResult: { ...stored, warnings: [] },
@@ -140,16 +167,36 @@ export async function generateWithVlm(options: GenerateWithVlmOptions): Promise<
         reason: toSafeDbText(issues.join("; ")),
       });
     }
+    } catch (error) {
+      if (isGenerationLedgerPersistenceError(error) || isOrderSpendLimitError(error)) throw error;
+      throw new PaidGenerationPostProcessingError(
+        `Paid generation post-processing failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        error,
+      );
+    }
   }
 
   if (!best) throw new Error("generateWithVlm: no result produced");
   const warnings = [`Quality checks did not pass after ${maxRetries + 1} attempts: ${best.issues.join("; ")}`];
-  await createAdminEvent({
-    orderId: options.orderId,
-    revision: options.revision,
-    eventType: "vlm_qa_failed",
-    pageNumber: options.pageNumber,
-    reason: toSafeDbText(best.issues.join("; ")),
+  try {
+    await createAdminEvent({
+      orderId: options.orderId,
+      revision: options.revision,
+      eventType: "vlm_qa_failed",
+      pageNumber: options.pageNumber,
+      reason: toSafeDbText(best.issues.join("; ")),
+    });
+  } catch (error) {
+    if (isGenerationLedgerPersistenceError(error) || isOrderSpendLimitError(error)) throw error;
+    throw new PaidGenerationPostProcessingError(
+      `Paid generation post-processing failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      error,
+    );
+  }
+  await updateOrderGenerationAttemptsMetadata(generationIds, {
+    ...(allVlmCosts.length ? { vlm: allVlmCosts } : {}),
+    retryCount: best.retryCount,
+    renderWarnings: warnings.map((warning) => toSafeDbText(warning)),
   });
   return {
     artifact: best.artifact,

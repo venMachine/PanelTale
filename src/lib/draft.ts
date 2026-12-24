@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "./db";
+import { env } from "./env";
 import { fileUrl } from "./filetoken";
 import { OCCASIONS } from "../occasions";
 import { isAllowedPageCount } from "../config/book";
@@ -64,8 +66,11 @@ export class DraftError extends Error {
 
 export const MAX_SAVED_DRAFTS = 3;
 
-export async function assertSavedDraftCapacity(userId: string) {
-  const count = await db.order.count({
+export async function assertSavedDraftCapacity(
+  userId: string,
+  client: Pick<Prisma.TransactionClient, "order"> = db,
+): Promise<void> {
+  const count = await client.order.count({
     where: {
       userId,
       status: "DRAFT",
@@ -75,10 +80,14 @@ export async function assertSavedDraftCapacity(userId: string) {
   if (count >= MAX_SAVED_DRAFTS) throw new DraftError(429, "saved draft limit reached");
 }
 
-/** Готовый flow2-сюжет замораживает содержимое заказа до превью и оплаты. */
+/** Готовый или активно создающийся flow2-сюжет замораживает содержимое заказа. */
 export function assertDraftContentEditable(order: { storyJson?: unknown }) {
   const story = order.storyJson as { flowVersion?: number; status?: string } | null | undefined;
-  if (story?.flowVersion === 2 && story.status === "story_ready") {
+  if (story?.flowVersion !== 2) return;
+  if (["queued", "checking_model", "writing_story", "building_panels", "saving"].includes(story.status ?? "")) {
+    throw new DraftError(409, "story generation is active; content edits are locked");
+  }
+  if (story.status === "story_ready") {
     throw new DraftError(409, "order is locked after story generation");
   }
 }
@@ -88,6 +97,9 @@ export function validateConfig(input: { locale: string; occasion: string; styleI
   if (!isStyleId(input.styleId)) throw new DraftError(400, "unknown style");
   if (input.pageCount !== undefined && !isAllowedPageCount(input.styleId, input.pageCount)) {
     throw new DraftError(400, "pageCount not allowed for style");
+  }
+  if (input.productKind === "PRINT" && !env().PRINT_ENABLED) {
+    throw new DraftError(400, "print is disabled");
   }
   if (input.productKind === "PRINT" && input.locale !== "ru") {
     throw new DraftError(400, "print is available for ru locale only");

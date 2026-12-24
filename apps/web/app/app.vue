@@ -10,7 +10,8 @@ let forward = true;
 
 function stepIndex(path: string) {
   const match = path.match(/\/(occasion|style|heroes|story|preview)\/?$/);
-  return match ? ["occasion", "style", "heroes", "story", "preview"].indexOf(match[1]) : -1;
+  const step = match?.[1];
+  return step ? ["occasion", "style", "heroes", "story", "preview"].indexOf(step) : -1;
 }
 
 function reducedMotion() {

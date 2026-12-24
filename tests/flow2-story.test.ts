@@ -66,7 +66,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const id of createdOrders) await db.order.delete({ where: { id } }).catch(() => {});
+  for (const id of createdOrders) {
+    await db.$executeRaw`DELETE FROM pgboss.job WHERE data->>${"orderId"} = ${id}`.catch(() => {});
+    await db.jobOutbox.deleteMany({ where: { payload: { path: ["orderId"], equals: id } } });
+    await db.order.delete({ where: { id } }).catch(() => {});
+  }
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
 });
@@ -285,6 +289,173 @@ describe("flow2 story: идемпотентность API", () => {
   });
 });
 
+describe("flow2 story: платные предусловия", () => {
+  it("direct API without photo_processing consent returns 400 and does not enqueue", async () => {
+    const order = await makeOrder({ pageCount: 50, consents: { create: [] } });
+
+    const res = await POST_GENERATE(
+      req(`/api/drafts/${order.id}/story/generate`, "POST", { wishes: "История" }, { "x-draft-token": order.guestToken }),
+      { params: Promise.resolve({ id: order.id }) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "photo_processing consent required" });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyAnswers).toEqual(order.storyAnswers);
+    const jobs = await db.$queryRaw<Array<{ count: bigint }>>`SELECT COUNT(*)::bigint AS count FROM pgboss.job WHERE name = ${"book.story"} AND data->>${"orderId"} = ${order.id}`;
+    expect(Number(jobs[0]?.count)).toBe(0);
+  });
+
+  it("rejects a hero without a nonblank name before enqueueing", async () => {
+    const order = await makeOrder({
+      pageCount: 50,
+      characters: { create: [{ position: 0, name: "  ", role: "", description: "Рыжая", photoKeys: [] }] },
+    });
+
+    const res = await POST_GENERATE(
+      req(`/api/drafts/${order.id}/story/generate`, "POST", { wishes: "История" }, { "x-draft-token": order.guestToken }),
+      { params: Promise.resolve({ id: order.id }) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "valid hero with name and photo or description required" });
+    const jobs = await db.$queryRaw<Array<{ count: bigint }>>`SELECT COUNT(*)::bigint AS count FROM pgboss.job WHERE name = ${"book.story"} AND data->>${"orderId"} = ${order.id}`;
+    expect(Number(jobs[0]?.count)).toBe(0);
+  });
+
+  it("accepts a draft with at least one valid hero", async () => {
+    const originalHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+    const ip = "198.51.100.123";
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
+    const order = await makeOrder({
+      pageCount: 50,
+      characters: { create: [
+        { position: 0, name: "Маша", role: "Жена", description: "Рыжая", photoKeys: [] },
+        { position: 1, name: " ", role: "", description: "", photoKeys: [] },
+      ] },
+    });
+
+    try {
+      const res = await POST_GENERATE(
+        req(`/api/drafts/${order.id}/story/generate`, "POST", { wishes: "История" }, {
+          "x-draft-token": order.guestToken,
+          "x-nginx-client-ip": ip,
+        }),
+        { params: Promise.resolve({ id: order.id }) },
+      );
+      expect(res.status).toBe(202);
+    } finally {
+      if (originalHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+      else process.env.TRUSTED_CLIENT_IP_HEADER = originalHeader;
+      await db.storyQuota.deleteMany({ where: { subject: `ip:${ip}` } });
+    }
+  });
+
+  it("rejects an invalid order configuration before enqueueing", async () => {
+    const order = await makeOrder({ pageCount: null });
+
+    const res = await POST_GENERATE(
+      req(`/api/drafts/${order.id}/story/generate`, "POST", { wishes: "История" }, { "x-draft-token": order.guestToken }),
+      { params: Promise.resolve({ id: order.id }) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid order configuration: MISSING_REQUIRED" });
+    const jobs = await db.$queryRaw<Array<{ count: bigint }>>`SELECT COUNT(*)::bigint AS count FROM pgboss.job WHERE name = ${"book.story"} AND data->>${"orderId"} = ${order.id}`;
+    expect(Number(jobs[0]?.count)).toBe(0);
+  });
+});
+
+describe("flow2 story: DB quota", () => {
+  it("parallel requests cannot exceed the IP quota", async () => {
+    const originalHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+    const originalLimit = process.env.STORY_QUOTA_IP_PER_MONTH;
+    const ip = "198.51.100.120";
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
+    process.env.STORY_QUOTA_IP_PER_MONTH = "1";
+    const [firstOrder, secondOrder] = await Promise.all([makeOrder({ pageCount: 50 }), makeOrder({ pageCount: 50 })]);
+    const requestFor = (order: Awaited<ReturnType<typeof makeOrder>>) => req(
+      `/api/drafts/${order.id}/story/generate`,
+      "POST",
+      { wishes: "История" },
+      { "x-draft-token": order.guestToken, "x-nginx-client-ip": ip },
+    );
+
+    try {
+      const responses = await Promise.all([
+        POST_GENERATE(requestFor(firstOrder), { params: Promise.resolve({ id: firstOrder.id }) }),
+        POST_GENERATE(requestFor(secondOrder), { params: Promise.resolve({ id: secondOrder.id }) }),
+      ]);
+      expect(responses.map((response) => response.status).sort()).toEqual([202, 429]);
+      expect(await db.storyQuota.count({ where: { subject: `ip:${ip}` } })).toBe(1);
+    } finally {
+      if (originalHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+      else process.env.TRUSTED_CLIENT_IP_HEADER = originalHeader;
+      if (originalLimit === undefined) delete process.env.STORY_QUOTA_IP_PER_MONTH;
+      else process.env.STORY_QUOTA_IP_PER_MONTH = originalLimit;
+      await db.$executeRaw`DELETE FROM "StoryQuota" WHERE subject = ${`ip:${ip}`}`.catch(() => {});
+    }
+  });
+});
+
+describe("flow2 story: idempotent quota", () => {
+  it("parallel first requests for one draft consume quota only once", async () => {
+    const originalHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+    const originalLimit = process.env.STORY_QUOTA_IP_PER_MONTH;
+    const ip = "198.51.100.122";
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
+    process.env.STORY_QUOTA_IP_PER_MONTH = "2";
+    const order = await makeOrder({ pageCount: 50 });
+    const requestFor = () => req(`/api/drafts/${order.id}/story/generate`, "POST", { wishes: "История" }, {
+      "x-draft-token": order.guestToken,
+      "x-nginx-client-ip": ip,
+    });
+
+    try {
+      const responses = await Promise.all([
+        POST_GENERATE(requestFor(), { params: Promise.resolve({ id: order.id }) }),
+        POST_GENERATE(requestFor(), { params: Promise.resolve({ id: order.id }) }),
+      ]);
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 202]);
+      expect(await db.storyQuota.count({ where: { subject: `ip:${ip}` } })).toBe(1);
+      const jobs = await db.$queryRaw<Array<{ count: bigint }>>`SELECT COUNT(*)::bigint AS count FROM pgboss.job WHERE name = ${"book.story"} AND data->>${"orderId"} = ${order.id}`;
+      expect(Number(jobs[0]?.count)).toBe(1);
+    } finally {
+      if (originalHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+      else process.env.TRUSTED_CLIENT_IP_HEADER = originalHeader;
+      if (originalLimit === undefined) delete process.env.STORY_QUOTA_IP_PER_MONTH;
+      else process.env.STORY_QUOTA_IP_PER_MONTH = originalLimit;
+      await db.storyQuota.deleteMany({ where: { subject: `ip:${ip}` } });
+    }
+  });
+
+  it("an active story job does not consume another quota reservation", async () => {
+    const originalHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+    const ip = "198.51.100.121";
+    process.env.TRUSTED_CLIENT_IP_HEADER = "x-nginx-client-ip";
+    const order = await makeOrder({
+      pageCount: 50,
+      storyJson: { flowVersion: 2, status: "queued", attempts: 0, revision: 3 },
+    });
+    await db.storyQuota.create({ data: { subject: `ip:${ip}` } });
+
+    try {
+      const response = await POST_GENERATE(
+        req(`/api/drafts/${order.id}/story/generate`, "POST", { wishes: "История" }, {
+          "x-draft-token": order.guestToken,
+          "x-nginx-client-ip": ip,
+        }),
+        { params: Promise.resolve({ id: order.id }) },
+      );
+      expect(response.status).toBe(200);
+      expect(await db.storyQuota.count({ where: { subject: `ip:${ip}` } })).toBe(1);
+    } finally {
+      if (originalHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+      else process.env.TRUSTED_CLIENT_IP_HEADER = originalHeader;
+      await db.storyQuota.deleteMany({ where: { subject: `ip:${ip}` } });
+    }
+  });
+});
+
 describe("flow2 story: ownership и CSRF", () => {
   it("чужой токен — 404", async () => {
     const order = await makeOrder();
@@ -389,7 +560,7 @@ describe("flow2 story: без typesetting", () => {
     // runFlow2StoryJob не импортирует и не вызывает typesetting
     // Это проверяется тем, что runner.ts не содержит импорта typesetting
     const runnerSource = await import("node:fs/promises").then((fs) =>
-      fs.readFile("c:/work/proekt4/comicforge/src/lib/flow2/runner.ts", "utf-8"),
+      fs.readFile(path.resolve("src/lib/flow2/runner.ts"), "utf-8"),
     );
     expect(runnerSource).not.toContain("typesetComicRevision");
     expect(runnerSource).not.toContain("typesetting");

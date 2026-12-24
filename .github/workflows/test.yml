@@ -1,0 +1,104 @@
+name: Test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: paneltale
+          POSTGRES_PASSWORD: paneltale
+          POSTGRES_DB: paneltale
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paneltale -d paneltale"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://paneltale:paneltale@127.0.0.1:5432/paneltale
+      APP_URL: http://127.0.0.1:3200
+      WEB_URL: http://127.0.0.1:3200
+      PANELTALE_WEB_URL: http://127.0.0.1:3200
+      PANELTALE_API_URL: http://127.0.0.1:3201
+      NUXT_PUBLIC_API_BASE: http://127.0.0.1:3201
+      AUTH_SECRET: ci-only-auth-secret-for-tests-123456
+      GENERATION_PROVIDER: test
+      AITUNNEL_LIVE: "0"
+      PAYMENT_PROVIDER: fake
+      PANELTALE_TEST_GENERATION: "1"
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: ./.data/storage
+      PRINT_ENABLED: "false"
+      GUEST_DRAFT_QUOTA_IP_PER_MONTH: "1000"
+      PREVIEW_QUOTA_IP_PER_MONTH: "1000"
+      PREVIEW_QUOTA_USER_PER_MONTH: "1000"
+      STORY_QUOTA_IP_PER_MONTH: "1000"
+      STORY_QUOTA_USER_PER_MONTH: "1000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install API and test dependencies
+        run: npm ci
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+      - name: Unit and integration tests
+        run: npm test
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Build API
+        run: npm run build
+      - name: Build web
+        working-directory: apps/web
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Browser checks against production web build
+        run: |
+          set -e
+          setsid env NODE_ENV=development npm run dev -- --port 3201 > /tmp/paneltale-api.log 2>&1 &
+          API_PID=$!
+          setsid env NODE_ENV=development npm run worker > /tmp/paneltale-worker.log 2>&1 &
+          WORKER_PID=$!
+          setsid env NODE_ENV=production NITRO_HOST=127.0.0.1 NITRO_PORT=3200 node apps/web/.output/server/index.mjs > /tmp/paneltale-web.log 2>&1 &
+          WEB_PID=$!
+          cleanup() {
+            kill -TERM -- "-$API_PID" "-$WORKER_PID" "-$WEB_PID" 2>/dev/null || true
+            wait "$API_PID" "$WORKER_PID" "$WEB_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          curl --retry 60 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3200/ > /dev/null
+          test "$(curl --retry 60 --retry-delay 1 --retry-connrefused -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3201/api/account/me)" = 401
+          node scripts/verify-reader-redesign.mjs
+          node tests/browser-check.mjs
+          node tests/browser-preview-check.mjs
+          node tests/browser-edit-check.mjs
+      - name: Upload browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-diagnostics
+          path: |
+            tests/.tmp/reader-redesign/
+            /tmp/paneltale-api.log
+            /tmp/paneltale-worker.log
+            /tmp/paneltale-web.log
+          if-no-files-found: ignore

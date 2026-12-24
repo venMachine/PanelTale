@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, promises as fsp } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,11 +29,16 @@ const createdUsers: string[] = [];
 const createdOrders: string[] = [];
 const testEmail = `user-${Date.now()}@example.com`;
 const otherEmail = `other-${Date.now()}@example.com`;
+const originalGuestLimit = process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
+const originalTrustedIpHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+const trustedIpHeader = "x-paneltale-test-client-ip";
+const testIp = `fd00::${Array.from({ length: 4 }, () => randomBytes(2).toString("hex")).join(":")}`;
+process.env.TRUSTED_CLIENT_IP_HEADER = trustedIpHeader;
 
 function req(url: string, method: string, body?: unknown, headers: Record<string, string> = {}) {
   return new Request(`${BASE}${url}`, {
     method,
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", [trustedIpHeader]: testIp, ...headers },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 }
@@ -66,6 +72,7 @@ async function loginAs(email: string) {
 }
 
 beforeAll(async () => {
+  process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = "1000";
   ({ POST: POST_LOGIN } = await import("../src/app/api/auth/login/route"));
   ({ POST: POST_VERIFY } = await import("../src/app/api/auth/verify/route"));
   ({ POST: POST_LOGOUT } = await import("../src/app/api/auth/logout/route"));
@@ -81,8 +88,13 @@ afterAll(async () => {
   for (const id of createdOrders) await db.order.delete({ where: { id } }).catch(() => {});
   for (const id of createdUsers) await db.user.delete({ where: { id } }).catch(() => {});
   await db.loginToken.deleteMany({ where: { email: { in: [testEmail, otherEmail] } } });
+  await db.guestDraftQuota.deleteMany({ where: { subject: `ip:${testIp}` } });
   await db.$disconnect();
   rmSync(storageDir, { recursive: true, force: true });
+  if (originalGuestLimit === undefined) delete process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
+  else process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = originalGuestLimit;
+  if (originalTrustedIpHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+  else process.env.TRUSTED_CLIENT_IP_HEADER = originalTrustedIpHeader;
 });
 
 describe("вход по ссылке", () => {

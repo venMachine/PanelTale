@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { AITunnelError, generateImage } from "../aitunnel";
+import { AITunnelError, generateImage, type AITunnelAttemptReceipt } from "../aitunnel";
+import { assertGenerationProviderAllowed } from "../env";
 import { sniffImage } from "../image";
 import { storage } from "../storage";
 
@@ -17,6 +18,7 @@ export interface Flow2ImageArtifact {
   image: Buffer;
   costRub: number | null;
   requestId: string | null;
+  attempts?: AITunnelAttemptReceipt[];
 }
 
 export type Flow2ImageQuality = "low" | "medium" | "high";
@@ -67,12 +69,13 @@ export class AitunnelFlow2ImageProvider implements Flow2ImageProvider {
       maxAttempts: this.maxAttempts,
     });
     if (!sniffImage(result.data)) {
-      throw new AITunnelError("Response is not a valid image", 200, "invalid_image", result.requestId, false);
+      throw new AITunnelError("Response is not a valid image", 200, "invalid_image", result.requestId, false, undefined, result.costRub, result.attempts);
     }
     return {
       image: result.data,
       costRub: result.costRub,
       requestId: result.requestId ?? null,
+      attempts: result.attempts,
     };
   }
 }
@@ -166,6 +169,7 @@ export async function loadFlow2ImageReferences(order: { characters: Array<{ phot
 }
 
 export function createFlow2ImageProviders(options: { explicitStart?: boolean; quality?: Flow2ImageQuality } = {}): Flow2ImageProvider[] {
+  assertGenerationProviderAllowed();
   if (process.env.GENERATION_PROVIDER === "aitunnel") {
     return FLOW2_IMAGE_MODELS.map((modelId) => new AitunnelFlow2ImageProvider(modelId, options));
   }

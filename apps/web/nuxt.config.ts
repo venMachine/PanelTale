@@ -6,6 +6,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: "",
+      printEnabled: process.env.PRINT_ENABLED === "true" || process.env.PRINT_ENABLED === "1",
     },
   },
   nitro: {
@@ -38,7 +39,7 @@ export default defineNuxtConfig({
     defaultLocale: "ru",
     strategy: "prefix_except_default",
     langDir: "locales",
-    baseUrl: "http://localhost:3000",
+    // TODO(V-1/deploy): set baseUrl to the public HTTPS origin when the domain is available.
     detectBrowserLanguage: { useCookie: true, cookieKey: "pt_lang", redirectOn: "root" },
   },
   app: {

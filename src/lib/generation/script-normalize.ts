@@ -375,6 +375,19 @@ export function artisticProjection(value: unknown): unknown {
   return stripNormalizableFields(deepClone(value));
 }
 
+function canonicalizeJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => canonicalizeJsonValue(item));
+  if (typeof value === "number") return Number(value.toPrecision(15));
+  if (value === null || typeof value !== "object") return value;
+  const source = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(source).sort().map((key) => [key, canonicalizeJsonValue(source[key])]),
+  );
+}
+
 export function hashComicScript(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new TypeError("Comic script must be JSON-serializable");
+  const canonical = canonicalizeJsonValue(JSON.parse(serialized));
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }

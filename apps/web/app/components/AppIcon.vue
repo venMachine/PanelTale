@@ -28,6 +28,7 @@ const PATHS: Record<string, string> = {
   sparkle: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M18 6l-2.5 2.5m-7 7L6 18",
   "arrow-left": "M19 12H5m0 0 6-6m-6 6 6 6",
   "arrow-right": "M5 12h14m0 0-6-6m6 6-6 6",
+  headphones: "M4 21a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h1V9a7 7 0 0 1 14 0v3h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1v-7H5v7z",
 };
 
 withDefaults(defineProps<{ name: string; size?: number; label?: string }>(), { size: 24 });

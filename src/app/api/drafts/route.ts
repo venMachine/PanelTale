@@ -3,6 +3,8 @@ import { z } from "zod";
 import { checkCsrf, getSessionUser } from "../../../lib/auth";
 import { db } from "../../../lib/db";
 import { corsHeaders, corsPreflight, DraftError, json, newGuestToken, serializeDraft, validateConfig, assertSavedDraftCapacity } from "../../../lib/draft";
+import { extractClientIp } from "../../../lib/client-ip";
+import { consumeRollingQuota, ipSubject, readQuotaLimit } from "../../../lib/quota";
 
 const createSchema = z.object({
   locale: z.enum(["ru", "en", "zh"]),
@@ -36,20 +38,35 @@ export async function POST(req: Request) {
       }
     }
 
-    const order = await db.order.create({
-      data: {
-        guestToken: newGuestToken(),
-        userId: user?.id ?? null,
-        status: "DRAFT",
-        locale: body.locale,
-        dialogLocale: body.locale,
-        occasion: body.occasion,
-        styleId: body.styleId,
-        productKind: body.productKind ?? "DIGITAL",
-        pageCount: body.pageCount ?? null,
-        currentStep: "occasion",
-      },
-      include: { characters: true, consents: true },
+    const clientIp = extractClientIp(req);
+    const order = await db.$transaction(async (tx) => {
+      if (!user) {
+        const limit = readQuotaLimit(process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH, 3);
+        await consumeRollingQuota(
+          tx,
+          "GuestDraftQuota",
+          [{ subject: ipSubject(clientIp), limit }],
+          new Date(),
+          "guest draft limit reached",
+        );
+      }
+
+      return tx.order.create({
+        data: {
+          guestToken: newGuestToken(),
+          userId: user?.id ?? null,
+          clientIp,
+          status: "DRAFT",
+          locale: body.locale,
+          dialogLocale: body.locale,
+          occasion: body.occasion,
+          styleId: body.styleId,
+          productKind: body.productKind ?? "DIGITAL",
+          pageCount: body.pageCount ?? null,
+          currentStep: "occasion",
+        },
+        include: { characters: true, consents: true },
+      });
     });
     return json({ id: order.id, token: order.guestToken, draft: serializeDraft(order) }, 201, corsHeaders(req));
   } catch (err) {

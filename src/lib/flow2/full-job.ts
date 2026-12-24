@@ -1,9 +1,10 @@
-import type { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { db } from "../db";
+import { assertGenerationProviderAllowed } from "../env";
 import { keys, storage } from "../storage";
 import { buildFlow2PagePrompt, assertImagePromptClean } from "./image-prompts";
 import { loadFlow2ImageReferences, createFullJobImageProvider, FakeFlow2ImageProvider, type Flow2ImageProvider } from "./image-provider";
-import { productionProfileFromRevision, type ProductionProfile } from "../generation/profile";
+import { productionProfileFromRevision } from "../generation/profile";
 import { buildFlow2Pdf } from "./pdf";
 import { assertComicRevisionComplete } from "../generation/completeness";
 import { runFlow2PhotoCleanup } from "./photo-cleanup";
@@ -24,13 +25,21 @@ import type { VlmReviewer } from "./vlm-qa";
  * При успехе: assertComicRevisionComplete → photo-cleanup → revision/order READY.
  */
 
+export interface FullGenerationClaim {
+  orderId: string;
+  revision: number;
+  ownerToken: string;
+}
+
 export interface RunFlow2FullJobOptions {
   provider?: Flow2ImageProvider;
   vlmReviewer?: VlmReviewer;
+  leaseTtlMs?: number;
+  onClaim?: (claim: FullGenerationClaim) => void | Promise<void>;
 }
 
 export interface Flow2FullJobResult {
-  status: "ready" | "interrupted";
+  status: "ready" | "interrupted" | "already_running";
   revision: number;
   modelId: string;
   pageNumber?: number;
@@ -41,9 +50,9 @@ function pageKey(orderId: string, revision: number, pageNumber: number): string 
   return `orders/${orderId}/full/r${revision}/page-${pageNumber}.png`;
 }
 
-function profileJsonOf(profile: ProductionProfile): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(profile)) as Prisma.InputJsonValue;
-}
+const DEFAULT_FULL_JOB_LEASE_TTL_MS = 60 * 60_000;
+
+class PageAlreadyGeneratedError extends Error {}
 
 function requestIdOf(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "requestId" in error
@@ -64,11 +73,44 @@ function reasonOf(error: unknown): string {
   return `${message}${details ? ` (${details})` : ""}`.slice(0, 500);
 }
 
+export async function interruptFlow2FullGeneration(
+  claim: FullGenerationClaim,
+  reason: string,
+): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    const updated = await tx.comicRevision.updateMany({
+      where: {
+        orderId: claim.orderId,
+        revision: claim.revision,
+        status: "running",
+        lockedBy: claim.ownerToken,
+      },
+      data: {
+        status: "interrupted",
+        errorReason: reason.slice(0, 500),
+        errorRequestId: null,
+        lockedBy: null,
+        lockedUntil: null,
+      },
+    });
+    if (updated.count !== 1) return false;
+    await tx.order.updateMany({
+      where: { id: claim.orderId, status: { in: ["PAID", "GENERATING"] } },
+      data: { status: "GENERATING" },
+    });
+    return true;
+  });
+}
+
 export async function runFlow2FullJob(
   orderId: string,
   revision: number,
   options: RunFlow2FullJobOptions = {},
 ): Promise<Flow2FullJobResult> {
+  assertGenerationProviderAllowed();
+  if (process.env.NODE_ENV === "production" && options.provider instanceof FakeFlow2ImageProvider) {
+    throw new Error("Fake generation is forbidden in production");
+  }
   const [order, revisionRow] = await Promise.all([
     db.order.findUniqueOrThrow({ where: { id: orderId }, include: { characters: true } }),
     db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } }),
@@ -77,8 +119,8 @@ export async function runFlow2FullJob(
   if (!["PAID", "GENERATING"].includes(order.status)) {
     throw new Error(`Order must be PAID or GENERATING, got ${order.status}`);
   }
-  if (!["cover_ready", "interrupted"].includes(revisionRow.status)) {
-    throw new Error(`Revision must be cover_ready or interrupted, got ${revisionRow.status}`);
+  if (!["cover_ready", "interrupted", "running"].includes(revisionRow.status)) {
+    throw new Error(`Revision must be cover_ready, interrupted, or running with an expired lease, got ${revisionRow.status}`);
   }
   if (!order.pageCount) {
     throw new Error("pageCount is required");
@@ -90,13 +132,60 @@ export async function runFlow2FullJob(
   }
 
   const modelId = revisionRow.modelId;
-  const provider = options.provider ?? createDefaultProvider(modelId);
-  const references = await loadFlow2ImageReferences(order);
+  const ownerToken = randomUUID();
+  const leaseTtlMs = options.leaseTtlMs ?? DEFAULT_FULL_JOB_LEASE_TTL_MS;
+  const now = new Date();
+  const claimed = await db.comicRevision.updateMany({
+    where: {
+      orderId,
+      revision,
+      OR: [
+        { status: { in: ["cover_ready", "interrupted"] } },
+        { status: "running", lockedUntil: { lte: now } },
+      ],
+    },
+    data: {
+      status: "running",
+      lockedBy: ownerToken,
+      lockedUntil: new Date(now.getTime() + leaseTtlMs),
+      errorReason: null,
+      errorRequestId: null,
+    },
+  });
+  if (claimed.count === 0) {
+    return { status: "already_running", revision, modelId };
+  }
 
-  await db.order.update({ where: { id: orderId }, data: { status: "GENERATING" } });
-
-
+  let postProcessingStage: "pdf" | "cleanup" | "finalize" | null = null;
   try {
+    await options.onClaim?.({ orderId, revision, ownerToken });
+    const provider = options.provider ?? createDefaultProvider(modelId);
+    const beforePaidAttempt = async (pageNumber: number) => {
+      const currentPage = await db.page.findUnique({
+        where: { orderId_number: { orderId, number: pageNumber } },
+      });
+      if (currentPage?.renderKey === pageKey(orderId, revision, pageNumber)) {
+        throw new PageAlreadyGeneratedError(`Page ${pageNumber} was generated concurrently`);
+      }
+      const heartbeatAt = new Date();
+      const heartbeat = await db.comicRevision.updateMany({
+        where: {
+          orderId,
+          revision,
+          status: "running",
+          lockedBy: ownerToken,
+          lockedUntil: { gt: heartbeatAt },
+        },
+        data: { lockedUntil: new Date(heartbeatAt.getTime() + leaseTtlMs) },
+      });
+      if (heartbeat.count !== 1) {
+        throw new Error("Full-generation lease lost before paid provider call");
+      }
+    };
+    const references = await loadFlow2ImageReferences(order);
+
+    await db.order.update({ where: { id: orderId }, data: { status: "GENERATING" } });
+
     for (let pageNumber = 1; pageNumber <= order.pageCount; pageNumber++) {
       const existingPage = await db.page.findUnique({
         where: { orderId_number: { orderId, number: pageNumber } },
@@ -114,66 +203,57 @@ export async function runFlow2FullJob(
 
       const panels = getPagePanels(profile.script, pageNumber);
 
-      const result = await generateWithVlm({
-        provider,
-        modelId,
-        prompt,
-        resolution: profile.resolution,
-        aspectRatio: profile.aspectRatio,
-        pageNumber,
-        references,
-        panels,
-        script: profile.script,
-        orderId,
-        revision,
-        vlmReviewer: options.vlmReviewer,
-        context: `Page ${pageNumber}/${order.pageCount}, style=${order.styleId}`,
-      });
+      let result: Awaited<ReturnType<typeof generateWithVlm>>;
+      try {
+        result = await generateWithVlm({
+          provider,
+          modelId,
+          prompt,
+          resolution: profile.resolution,
+          aspectRatio: profile.aspectRatio,
+          pageNumber,
+          references,
+          panels,
+          script: profile.script,
+          orderId,
+          revision,
+          requestMeta: { profile },
+          vlmReviewer: options.vlmReviewer,
+          context: `Page ${pageNumber}/${order.pageCount}, style=${order.styleId}`,
+          beforeAttempt: () => beforePaidAttempt(pageNumber),
+        });
+      } catch (error) {
+        if (error instanceof PageAlreadyGeneratedError) continue;
+        throw error;
+      }
 
       const key = result.pageKey;
 
-      const requestMeta: Record<string, unknown> = {
-        revision,
-        pageNumber,
-        requestId: result.artifact.requestId,
-        profile: profileJsonOf(profile),
-      };
-      if (result.vlmCosts.length) {
-        requestMeta.vlm = result.vlmCosts;
-      }
-      if (result.retryCount > 0) {
-        requestMeta.retryCount = result.retryCount;
-      }
-      if (result.warnings.length) {
-        requestMeta.renderWarnings = result.warnings;
-      }
-
-      await db.$transaction([
-        db.generation.create({
-          data: {
+      await db.$transaction(async (tx) => {
+        const owned = await tx.comicRevision.updateMany({
+          where: {
             orderId,
-            kind: "PANEL",
-            model: modelId,
-            status: "SUCCEEDED",
-            finishedAt: new Date(),
-            costRub: result.artifact.costRub,
-            requestMeta: requestMeta as Prisma.InputJsonValue,
+            revision,
+            status: "running",
+            lockedBy: ownerToken,
+            lockedUntil: { gt: new Date() },
           },
-        }),
-        db.page.upsert({
+          data: { lastSuccessPage: pageNumber, status: "running" },
+        });
+        if (owned.count !== 1) {
+          throw new Error("Full-generation lease lost before saving provider result");
+        }
+        await tx.page.upsert({
           where: { orderId_number: { orderId, number: pageNumber } },
           create: { orderId, number: pageNumber, layoutId: "flow2", locked: false, renderKey: key },
           update: { layoutId: "flow2", locked: false, renderKey: key },
-        }),
-        db.comicRevision.update({
-          where: { orderId_revision: { orderId, revision } },
-          data: { lastSuccessPage: pageNumber, status: "running" },
-        }),
-      ]);
+        });
+      });
     }
 
     await assertComicRevisionComplete(orderId, revision);
 
+    postProcessingStage = "pdf";
     const pdfKey = keys.pdf(orderId, "digital");
     const store = storage();
     if (!(await store.get(pdfKey))) {
@@ -192,41 +272,61 @@ export async function runFlow2FullJob(
       await store.put(pdfKey, pdf, "application/pdf");
     }
 
+    postProcessingStage = "cleanup";
     await runFlow2PhotoCleanup(orderId);
 
-    await db.$transaction([
-      db.comicRevision.update({
-        where: { orderId_revision: { orderId, revision } },
-        data: { status: "ready", errorReason: null, errorRequestId: null },
-      }),
-      db.order.update({
+    postProcessingStage = "finalize";
+    await db.$transaction(async (tx) => {
+      const completed = await tx.comicRevision.updateMany({
+        where: { orderId, revision, status: "running", lockedBy: ownerToken, lockedUntil: { gt: new Date() } },
+        data: { status: "ready", errorReason: null, errorRequestId: null, lockedBy: null, lockedUntil: null },
+      });
+      if (completed.count !== 1) {
+        throw new Error("Full-generation lease lost before ready completion");
+      }
+      await tx.order.update({
         where: { id: orderId },
-        data: { status: "READY", pdfKey },
-      }),
-    ]);
+        data: { status: "READY", pdfKey, readyAt: new Date() },
+      });
+    });
 
     return { status: "ready", revision, modelId };
   } catch (error) {
-    const reason = reasonOf(error);
-    const lastSuccessPage = (
-      await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } })
-    ).lastSuccessPage;
-    const failedPage = lastSuccessPage + 1;
+    const baseReason = reasonOf(error);
+    const reason = postProcessingStage && !baseReason.includes(`stage=${postProcessingStage}`)
+      ? `${baseReason} (stage=${postProcessingStage})`.slice(0, 500)
+      : baseReason;
+    let failedPage: number | undefined;
+    try {
+      const lastSuccessPage = (
+        await db.comicRevision.findUniqueOrThrow({ where: { orderId_revision: { orderId, revision } } })
+      ).lastSuccessPage;
+      failedPage = postProcessingStage ? undefined : lastSuccessPage + 1;
 
-    await db.$transaction([
-      db.comicRevision.update({
-        where: { orderId_revision: { orderId, revision } },
-        data: {
-          status: "interrupted",
-          errorReason: reason,
-          errorRequestId: requestIdOf(error),
-        },
-      }),
-      db.order.update({
-        where: { id: orderId },
-        data: { status: "GENERATING" },
-      }),
-    ]);
+      await db.$transaction(async (tx) => {
+        const updated = await tx.comicRevision.updateMany({
+          where: { orderId, revision, lockedBy: ownerToken },
+          data: {
+            status: "interrupted",
+            errorReason: reason,
+            errorRequestId: requestIdOf(error),
+            lockedBy: null,
+            lockedUntil: null,
+          },
+        });
+        if (updated.count === 1) {
+          await tx.order.update({
+            where: { id: orderId },
+            data: { status: "GENERATING" },
+          });
+        }
+      });
+    } catch (persistenceError) {
+      throw new AggregateError(
+        [error, persistenceError],
+        `${reason}; interrupted-state persistence failed: ${persistenceError instanceof Error ? persistenceError.message : "unknown"}`,
+      );
+    }
 
     return { status: "interrupted", revision, modelId, pageNumber: failedPage, reason };
   }

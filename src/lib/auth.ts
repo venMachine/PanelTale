@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { db } from "./db";
 import { env } from "./env";
+import { authSecret } from "./auth-secret";
 
 /**
  * Passwordless-вход по одноразовой ссылке + серверные сессии.
@@ -104,7 +105,7 @@ export async function getSessionUser(req: Request) {
 
 /** CSRF для cookie-сессии: hmac от хэша сессии, выдаётся в /api/account/me. */
 export function csrfForSession(sessionToken: string) {
-  return createHmac("sha256", env().AUTH_SECRET || "pt-csrf").update(`csrf:${sha256(sessionToken)}`).digest("hex");
+  return createHmac("sha256", authSecret()).update(`csrf:${sha256(sessionToken)}`).digest("hex");
 }
 
 export async function requireUser(req: Request) {

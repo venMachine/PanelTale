@@ -69,16 +69,31 @@ export class AITunnelError extends Error {
     public requestId: string | undefined,
     public retryable: boolean,
     public diagnostics?: AITunnelNetworkDiagnostics,
+    public costRub: number | null = null,
+    public attempts: AITunnelAttemptReceipt[] = [],
   ) {
     super(message);
     this.name = "AITunnelError";
   }
 }
 
+export type AITunnelAttemptReceipt = {
+  status: number;
+  code: string | undefined;
+  requestId: string | null;
+  costRub: number | null;
+};
+
+function totalAttemptCost(attempts: AITunnelAttemptReceipt[]): number | null {
+  const knownCosts = attempts.map((item) => item.costRub).filter((value): value is number => value !== null);
+  return knownCosts.length > 0 ? knownCosts.reduce((sum, value) => sum + value, 0) : null;
+}
+
 export type CallResult<T> = {
   data: T;
   costRub: number | null; // null — стоимость ещё не рассчитана (cost pending)
   requestId?: string;
+  attempts?: AITunnelAttemptReceipt[];
 };
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -100,11 +115,13 @@ async function post<T>(
   const requestBodyBytes = Buffer.byteLength(serializedBody);
   let baseIdx = 0;
   let lastErr: unknown;
+  const attempts: AITunnelAttemptReceipt[] = [];
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs);
     let responseRequestId: string | undefined;
+    let responseStatus = 0;
     let stage: AITunnelNetworkDiagnostics["stage"] = "sending_or_waiting_response";
     try {
       const res = await fetch(`${bases[baseIdx]}${path}`, {
@@ -118,19 +135,25 @@ async function post<T>(
         redirect: "follow",
       });
       responseRequestId = res.headers.get("x-request-id") ?? undefined;
+      responseStatus = res.status;
       const requestId = responseRequestId;
       stage = "reading_body";
       const text = await res.text();
       if (!res.ok) {
         let code: string | undefined;
         let msg = text.slice(0, 500);
+        let payload: { error?: { type?: string; code?: string; message?: string }; usage?: { cost_rub?: unknown; cost?: unknown } } = {};
         try {
-          const j = JSON.parse(text);
-          code = j?.error?.type ?? j?.error?.code;
-          msg = j?.error?.message ?? msg;
+          payload = JSON.parse(text) as typeof payload;
+          code = payload.error?.type ?? payload.error?.code;
+          msg = payload.error?.message ?? msg;
         } catch {}
+        const pending = res.headers.get("x-aitunnel-cost-pending") === "true";
+        const rawCost = payload.usage?.cost_rub ?? payload.usage?.cost;
+        const costRub = !pending && typeof rawCost === "number" ? rawCost : null;
+        attempts.push({ status: res.status, code, requestId: requestId ?? null, costRub });
         const retryable = RETRYABLE_STATUS.has(res.status) && code !== "provider_error";
-        const err = new AITunnelError(msg, res.status, code, requestId, retryable);
+        const err = new AITunnelError(msg, res.status, code, requestId, retryable, undefined, totalAttemptCost(attempts), [...attempts]);
         if (!retryable || attempt === maxAttempts) throw err;
         lastErr = err;
         const retryAfter = Number(res.headers.get("retry-after"));
@@ -140,10 +163,13 @@ async function post<T>(
       const json = JSON.parse(text);
       const pending = res.headers.get("x-aitunnel-cost-pending") === "true";
       const cost = json?.usage?.cost_rub ?? json?.usage?.cost;
+      const costRub = !pending && typeof cost === "number" ? cost : null;
+      attempts.push({ status: res.status, code: undefined, requestId: requestId ?? null, costRub });
       return {
         data: json as T,
-        costRub: !pending && typeof cost === "number" ? cost : null,
+        costRub: totalAttemptCost(attempts),
         requestId,
+        attempts,
       };
     } catch (err) {
       if (err instanceof AITunnelError && !err.retryable) throw err;
@@ -151,7 +177,9 @@ async function post<T>(
         lastErr = err;
       } else {
         const diagnostics = networkErrorDiagnostics(err, { baseUrl: bases[baseIdx]!, path, timeoutMs: opts.timeoutMs, requestBodyBytes, stage });
-        lastErr = new AITunnelError("AITunnel network request failed", 0, diagnostics.causeCode ?? "network_error", responseRequestId, true, diagnostics);
+        const code = diagnostics.causeCode ?? "network_error";
+        attempts.push({ status: responseStatus, code, requestId: responseRequestId ?? null, costRub: null });
+        lastErr = new AITunnelError("AITunnel network request failed", 0, code, responseRequestId, true, diagnostics, totalAttemptCost(attempts), [...attempts]);
         baseIdx = (baseIdx + 1) % bases.length;
       }
       if (attempt === maxAttempts) break;
@@ -207,14 +235,14 @@ export async function chatJson<T>(
     { timeoutMs: opts.timeoutMs ?? 120_000, maxAttempts: opts.maxAttempts ?? 3 },
   );
   const choice = r.data.choices?.[0];
-  if (!choice) throw new AITunnelError("Model returned no completion", 200, "empty_response", r.requestId, false);
-  if (choice.finish_reason === "length") throw new AITunnelError("Model returned an incomplete response", 200, "incomplete_response", r.requestId, false);
+  if (!choice) throw new AITunnelError("Model returned no completion", 200, "empty_response", r.requestId, false, undefined, r.costRub, r.attempts);
+  if (choice.finish_reason === "length") throw new AITunnelError("Model returned an incomplete response", 200, "incomplete_response", r.requestId, false, undefined, r.costRub, r.attempts);
   const content = choice.message?.content ?? "";
   let parsed: T;
   try {
     parsed = JSON.parse(content) as T;
   } catch {
-    throw new AITunnelError("Model returned invalid JSON", 200, "invalid_json", r.requestId, false);
+    throw new AITunnelError("Model returned invalid JSON", 200, "invalid_json", r.requestId, false, undefined, r.costRub, r.attempts);
   }
   return { ...r, data: parsed };
 }
@@ -264,7 +292,7 @@ export async function generateImage(req: ImageRequest & { maxAttempts?: number; 
     maxAttempts: req.maxAttempts ?? 2,
   });
   const b64 = r.data.data?.[0]?.b64_json;
-  if (!b64) throw new AITunnelError("No image in response", 200, "no_image", r.requestId, true);
+  if (!b64) throw new AITunnelError("No image in response", 200, "no_image", r.requestId, true, undefined, r.costRub, r.attempts);
   return { ...r, data: Buffer.from(b64, "base64") };
 }
 

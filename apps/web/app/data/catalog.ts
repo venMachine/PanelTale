@@ -2,8 +2,10 @@
  * Данные для статичных макетов этапа 1. После одобрения дизайна переедут в
  * packages/shared (источник — src/styles/* и src/occasions/* из этапа 0).
  */
+import type { ComicStyleId } from "./pricing";
+
 export type OccasionItem = { id: string; name: string; hint: string };
-export type StyleItem = { id: string; name: string; tagline: string; image: string };
+export type StyleItem = { id: ComicStyleId; name: string; tagline: string; image: string };
 
 export const OCCASIONS: OccasionItem[] = [
   { id: "birthday", name: "День рождения", hint: "Приключение, которое заканчивается праздником-сюрпризом" },

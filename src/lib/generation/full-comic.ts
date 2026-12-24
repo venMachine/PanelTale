@@ -229,7 +229,15 @@ export async function runFullComicJob(orderId: string, options: FullComicOptions
     await assertComicRevisionComplete(orderId, revision);
     await db.$transaction([
       db.comicRevision.update({ where: { orderId_revision: { orderId, revision } }, data: { status: "ready", errorReason: null, errorRequestId: null } }),
-      db.order.update({ where: { id: orderId }, data: { status: options.deferOrderReady ? "GENERATING" : "READY" } }),
+      db.order.update({
+        where: { id: orderId },
+        data: {
+          status: options.deferOrderReady ? "GENERATING" : "READY",
+          ...(options.deferOrderReady ? {} : {
+            readyAt: order.status === "READY" ? order.readyAt ?? new Date() : new Date(),
+          }),
+        },
+      }),
     ]);
     return { status: "ready" as const, revision, modelId };
   } catch (error) {

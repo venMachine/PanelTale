@@ -40,6 +40,7 @@ enum OrderStatus {
 enum GenerationKind {
   TEXT_STORY
   TEXT_STORYBOARD
+  VLM_QA
   CHARACTER_SHEET
   PANEL
   COVER
@@ -131,6 +132,7 @@ model Order {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   paidAt     DateTime?
+  readyAt    DateTime?
 
   characters  Character[]
   pages       Page[]
@@ -141,6 +143,8 @@ model Order {
   statusLog   OrderStatusLog[]
 
   @@index([status])
+  @@index([status, updatedAt])
+  @@index([status, readyAt])
   @@index([createdAt])
 }
 
@@ -233,6 +237,7 @@ model Payment {
   paidAt      DateTime?
 
   @@index([paidAt])
+  @@index([status, createdAt])
 }
 
 // Идемпотентность вебхуков
@@ -287,6 +292,54 @@ model PreviewQuota {
   @@index([subject, createdAt])
 }
 
+// Лимит запусков генерации сюжета (rolling 30 дней)
+model StoryQuota {
+  id        String   @id @default(cuid())
+  subject   String // ip:1.2.3.4 | user:xxx
+  createdAt DateTime @default(now())
+
+  @@index([subject, createdAt])
+}
+
+// Неизменяемый журнал гостевых черновиков; не зависит от жизненного цикла Order
+model GuestDraftQuota {
+  id        String   @id @default(cuid())
+  subject   String // ip:1.2.3.4
+  createdAt DateTime @default(now())
+
+  @@index([subject, createdAt])
+}
+
+// Durable post-commit storage deletion intents. Rows survive Order deletion.
+model RetentionDeletion {
+  key           String   @id
+  createdAt     DateTime @default(now())
+  attempts      Int      @default(0)
+  lastError     String?
+  nextAttemptAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([nextAttemptAt])
+}
+
+// Транзакционная постановка story/cover job: at-least-once delivery через relay
+model JobOutbox {
+  id              String    @id @default(uuid())
+  queue           String
+  payload         Json
+  singletonKey    String?
+  retryLimit      Int       @default(0)
+  expireInSeconds Int?
+  status          String    @default("pending") // pending | sent
+  jobId           String?
+  attempts        Int       @default(0)
+  lastError       String?
+  createdAt       DateTime  @default(now())
+  sentAt          DateTime?
+
+  @@index([status, createdAt])
+}
+
 // Флаги уже отправленных уведомлений (например, порог дохода самозанятого)
 model AlertSent {
   key    String   @id // npd-2000000-2026
@@ -304,6 +357,8 @@ model ComicRevision {
   lastSuccessPage Int      @default(-1)
   errorReason     String?
   errorRequestId  String?
+  lockedBy        String? // идентификатор воркера, захватившего ревизию; null — свободна
+  lockedUntil     DateTime? // окончание аренды; null — активной аренды нет
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

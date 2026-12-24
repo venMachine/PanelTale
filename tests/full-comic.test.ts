@@ -101,6 +101,7 @@ describe("полный комикс: preflight и одна модель", () => 
     expect(revision.modelId).toBe("gpt-image-2.6-sunburst");
     expect(revision.status).toBe("ready");
     expect(revision.profileJson).toMatchObject({ normalizationVersion: "script-normalize-v2" });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).readyAt).not.toBeNull();
     expect((revision.profileJson as { scriptHash?: string }).scriptHash).toMatch(/^[0-9a-f]{64}$/);
     const generations = await db.generation.findMany({ where: { orderId: order.id } });
     expect(generations.every((generation) => generation.model === "gpt-image-2.6-sunburst")).toBe(true);
@@ -188,6 +189,8 @@ describe("полный комикс: preflight и одна модель", () => 
     expect(await db.generation.count({ where: { orderId: order.id, status: "SUCCEEDED" } })).toBe(1);
     expect(await db.adminEvent.count({ where: { orderId: order.id, eventType: "generation_interrupted", deliveryStatus: "pending" } })).toBe(1);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
+    const staleReadyAt = new Date("2020-01-01T00:00:00.000Z");
+    await db.order.update({ where: { id: order.id }, data: { readyAt: staleReadyAt } });
 
     process.env.AITUNNEL_IMAGE_MODEL = "flux-3-image";
     const resumeGenerator = generator();
@@ -199,6 +202,7 @@ describe("полный комикс: preflight и одна модель", () => 
       pageNumbers: [0, 1, 2],
     });
     expect(resumed).toMatchObject({ status: "ready", modelId: "gpt-image-2.6-sunburst" });
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).readyAt?.toISOString()).not.toBe(staleReadyAt.toISOString());
     expect(resumeGenerator.calls.map((call) => call.pageNumber)).toEqual([1, 2]);
     expect(resumeGenerator.calls.every((call) => call.modelId === "gpt-image-2.6-sunburst")).toBe(true);
     expect(scriptWriter.calls).toBe(1);

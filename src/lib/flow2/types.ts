@@ -56,6 +56,7 @@ export interface Flow2StoryResult {
 
 export interface Flow2StoryProvider {
   readonly modelId: Flow2ModelId;
+  checkAvailability?(): Promise<void>;
   write(input: Flow2StoryInput): Promise<{
     script: ComicScript;
     costRub: number | null;
