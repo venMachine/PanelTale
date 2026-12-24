@@ -46,7 +46,7 @@ describe("registerFlow2Handlers", () => {
     const logger = vi.fn();
     deps.db = {
       order: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           occasion: "birthday",
           styleId: "manga",
           pageCount: 4,
@@ -93,7 +93,7 @@ describe("registerFlow2Handlers", () => {
     const deps = fakeDeps();
     deps.db = {
       order: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           occasion: "birthday",
           styleId: "manga",
           pageCount: 4,
@@ -199,7 +199,7 @@ describe("handleStory (unit)", () => {
     const deps = fakeDeps();
     deps.db = {
       order: {
-        findUniqueOrThrow: vi.fn().mockRejectedValue(original),
+        findUnique: vi.fn().mockRejectedValue(original),
         update,
         updateMany,
       },
@@ -218,7 +218,7 @@ describe("handleStory (unit)", () => {
     const deps = fakeDeps();
     deps.db = {
       order: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           occasion: "birthday",
           styleId: "manga",
           pageCount: 4,
@@ -243,7 +243,7 @@ describe("handleStory (unit)", () => {
     const deps = fakeDeps();
     deps.db = {
       order: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           occasion: "birthday",
           styleId: "manga",
           pageCount: null,

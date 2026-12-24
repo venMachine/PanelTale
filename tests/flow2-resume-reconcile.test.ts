@@ -107,7 +107,7 @@ describe("T-07 explicit resume", () => {
   it("enqueues an interrupted revision and finishes only missing pages through READY", async () => {
     const { order, revision } = await makePaidWithCover(3);
     await interruptAfterFirstPage(order.id, revision);
-    const enqueue = vi.fn(async (_payload: Flow2FullJobPayload, _options?: { singletonKey?: string }) => "resume-job-1");
+    const enqueue = vi.fn<(payload: Flow2FullJobPayload, options?: { singletonKey?: string }) => Promise<string>>(async () => "resume-job-1");
 
     const resumed = await resumeFullComic(order.id, { db, enqueue });
 
@@ -188,7 +188,7 @@ describe("T-07 explicit resume", () => {
   it("allows a later resume after failure with a distinct persistent singleton key", async () => {
     const { order, revision } = await makePaidWithCover(2);
     await interruptAfterFirstPage(order.id, revision);
-    const enqueue = vi.fn(async (_payload: unknown, _options?: { singletonKey?: string }) =>
+    const enqueue = vi.fn<(payload: unknown, options?: { singletonKey?: string }) => Promise<string>>(async () =>
       insertLiveResumeJob(order.id, revision));
 
     const first = await resumeFullComic(order.id, { db, enqueue });
@@ -210,7 +210,7 @@ describe("T-07 explicit resume", () => {
   it("uses a new persistent singleton key after enqueue succeeds and the Prisma transaction rolls back", async () => {
     const { order, revision } = await makePaidWithCover(2);
     await interruptAfterFirstPage(order.id, revision);
-    const enqueue = vi.fn(async (_payload: unknown, _options?: { singletonKey?: string }) => insertLiveResumeJob(order.id, revision));
+    const enqueue = vi.fn<(payload: unknown, options?: { singletonKey?: string }) => Promise<string>>(async () => insertLiveResumeJob(order.id, revision));
     const commitError = new Error("injected Prisma commit failure");
     const failingCommitDb = new Proxy(db, {
       get(target, property) {

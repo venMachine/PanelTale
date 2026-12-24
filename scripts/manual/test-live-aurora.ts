@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { AitunnelFlow2ImageProvider } from "../src/lib/flow2/image-provider";
-import { buildFlow2PagePrompt } from "../src/lib/flow2/image-prompts";
-import { generateWithVlm } from "../src/lib/flow2/generate-with-vlm";
-import { parseComicScript, type ComicScript } from "../src/lib/generation/script";
+import { AitunnelFlow2ImageProvider } from "../../src/lib/flow2/image-provider";
+import { buildFlow2PagePrompt } from "../../src/lib/flow2/image-prompts";
+import { generateWithVlm } from "../../src/lib/flow2/generate-with-vlm";
+import { parseComicScript, type ComicScript } from "../../src/lib/generation/script";
+import { requirePaidLiveRun } from "./live-guard";
 
 const orderId = "test-aurora-cablecar";
 const revision = 1;
@@ -12,9 +13,7 @@ const modelId = process.env.MODEL_ID || "gpt-image-2.6-sunburst";
 const outDir = path.join(process.cwd(), ".data", "storage", "test-aurora");
 
 async function main() {
-  if (process.env.AITUNNEL_LIVE !== "1") {
-    throw new Error("AITUNNEL_LIVE=1 is required");
-  }
+  requirePaidLiveRun();
 
   const script: ComicScript = parseComicScript({
     title: "Пять минут для Авроры",

@@ -1,10 +1,9 @@
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { BASE, EXE, assertTestGenerationEnabled } from "./browser-config.mjs";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
-
-const BASE = "http://localhost:3000";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
+assertTestGenerationEnabled();
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082", "hex");
 const results = [];
 const check = (name, ok, detail = "") => {

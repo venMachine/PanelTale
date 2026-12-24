@@ -37,7 +37,7 @@ async function handleStory(data: StoryJobData, deps: Flow2WorkerDeps) {
   let currentStoryJson: Prisma.JsonValue | null | undefined;
   let result: Awaited<ReturnType<Flow2WorkerDeps["runStory"]>>;
   try {
-    const order = await deps.db.order.findUniqueOrThrow({
+    const order = await deps.db.order.findUnique({
       where: { id: data.orderId },
       select: {
         occasion: true,
@@ -48,6 +48,7 @@ async function handleStory(data: StoryJobData, deps: Flow2WorkerDeps) {
         characters: { select: { name: true, role: true, description: true } },
       },
     });
+    if (!order) return;
     currentStoryJson = order.storyJson as Prisma.JsonValue | null;
     if (
       !order.storyJson ||

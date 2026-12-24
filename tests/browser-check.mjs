@@ -2,44 +2,40 @@
 // node tests/browser-check.mjs
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { BASE, EXE } from "./browser-config.mjs";
+import { assertTestGenerationEnabled } from "./browser-config.mjs";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
-
-const BASE = "http://localhost:3210";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
+assertTestGenerationEnabled();
+const sharp = require("sharp");
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
 };
 
-const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082", "hex");
-const JPEG = Buffer.from("ffd8ffe000104a46494600010200000100010000", "hex");
-const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 "), Buffer.alloc(10)]);
+const makeImage = (format) => sharp({
+  create: { width: 64, height: 64, channels: 3, background: { r: 80, g: 120, b: 200 } },
+})[format]().toBuffer();
+const [PNG, JPEG, WEBP] = await Promise.all([makeImage("png"), makeImage("jpeg"), makeImage("webp")]);
 const file = (name, mimeType, buffer) => ({ name, mimeType, buffer });
 
 const browser = await chromium.launch({ headless: true, executablePath: EXE });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
-page.on("request", async (r) => {
-  if (r.url().includes("/api/drafts/") && r.method() === "PATCH") {
-    try { console.log("PATCH story:", JSON.stringify(JSON.parse(r.postData()).storyAnswers)); } catch { /* */ }
-  }
-});
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 
 const q = () => new URL(page.url()).searchParams;
 
 // --- 1. Мастер: heroes, загрузка трёх форматов ---
-await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=print`, { waitUntil: "networkidle" });
+await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=digital`, { waitUntil: "networkidle" });
 await page.waitForTimeout(1500);
 await page.fill("#h1-name", "Маша");
-await page.fill("#h1-relation", "Жена");
 
 const slotInput = (n) => page.locator("input[type=file]").nth(n);
 await slotInput(0).setInputFiles(file("a.png", "image/png", PNG));
-await page.waitForTimeout(3500);
+await page.waitForSelector(".photo-slot__preview", { timeout: 20000 });
 check("загрузка PNG: превью появилось", await page.locator(".photo-slot__preview").first().isVisible());
 const src1 = await page.locator(".photo-slot__preview").first().getAttribute("src");
 check("PNG: URL подписан (?e=&s=), без guestToken", /\?e=\d+&s=[0-9a-f]{64}$/.test(src1 ?? "") && !(src1 ?? "").includes("?t="), src1?.slice(0, 80));
@@ -60,7 +56,7 @@ await page.waitForTimeout(1200);
 check("неподдерживаемый файл: ошибка формата", await page.locator(".heroes-error").first().isVisible());
 
 // >10 МБ — на свежем герое с пустыми слотами
-await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=print`, { waitUntil: "networkidle" });
+await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=digital`, { waitUntil: "networkidle" });
 await page.waitForTimeout(2000);
 await page.click(".add-hero");
 await page.waitForTimeout(800);
@@ -111,9 +107,18 @@ check("два героя: данные не смешиваются", hero1Name =
 
 // --- 4. Согласие блокирует «Далее» ---
 async function clickNext() {
-  const edge = page.locator(".wizard-edge--next");
-  if (await edge.isVisible().catch(() => false)) await edge.click();
-  else await page.click(".wizard-nav__next");
+  for (const selector of [
+    ".steps__arrow--next:not(.steps__arrow--hidden)",
+    ".wizard-edge--next",
+    ".wizard-nav__next",
+  ]) {
+    const target = page.locator(selector);
+    if (await target.isVisible().catch(() => false)) {
+      await target.click();
+      return;
+    }
+  }
+  throw new Error("No visible wizard-next control");
 }
 const beforeUrl = page.url();
 await clickNext();
@@ -121,36 +126,16 @@ await page.waitForTimeout(800);
 check("без согласия переход заблокирован с сообщением", page.url() === beforeUrl && (await page.locator(".heroes-error").count()) >= 1);
 await page.check("#photo-consent");
 await page.waitForTimeout(300);
-console.log("DEBUG isChecked:", await page.isChecked("#photo-consent"));
-console.log("DEBUG cache:", await page.evaluate(() => localStorage.getItem("pt_book_draft_v1")));
 await clickNext();
 await page.waitForTimeout(1500);
-console.log("DEBUG url:", page.url(), "error:", await page.locator(".heroes-error").textContent().catch(() => "нет"));
-check("с согласием переход на story, o/s/p/f сохранены", q().get("o") === "birthday" && q().get("s") === "manga" && q().get("p") === "100" && q().get("f") === "print", page.url());
+check("с согласием переход на story, o/s/p/f сохранены", q().get("o") === "birthday" && q().get("s") === "manga" && q().get("p") === "100" && q().get("f") === "digital", page.url());
 
-// --- 5. Story: обязательные вопросы ---
-await clickNext();
-await page.waitForTimeout(800);
-check("без обязательных ответов переход на preview заблокирован", !page.url().includes("/preview"));
-await page.fill("#meeting", "В кофейне");
-await page.click(".story-question__label >> nth=1");
-await page.waitForTimeout(400);
-await page.fill("#likes", "Горы и кошки");
-await page.fill("#dedication-to", "Маше");
-await clickNext();
-await page.waitForTimeout(1800);
-check("переход на preview", page.url().includes("/preview"));
-await page.waitForTimeout(2000);
-const dbg = await page.evaluate(async () => {
-  const ref = JSON.parse(localStorage.getItem("pt_draft_ref"));
-  const r = await fetch(`http://localhost:3100/api/drafts/${ref.id}`, { headers: { "x-draft-token": ref.token } });
-  const d = (await r.json()).draft;
-  return { story: d.story, dedication: d.dedication, cache: JSON.parse(localStorage.getItem("pt_book_draft_v1")).story };
-});
-console.log("DEBUG server story:", JSON.stringify(dbg));
+// --- 5. Story: пожелания к сюжету ---
+check("без готового сюжета переход на preview заблокирован", await page.locator(".steps__arrow--next.steps__arrow--hidden").isVisible());
+await page.fill("#story-wishes", "Герои встречаются в кофейне и отправляются в горы.");
 
 // --- 6. Перезагрузка: текст и фото восстанавливаются ---
-await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=print`, { waitUntil: "networkidle" });
+await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=digital`, { waitUntil: "networkidle" });
 await page.waitForTimeout(2000);
 const restoredName = await page.inputValue("input[id$='-name'] >> nth=0");
 const restoredPhotos = await page.locator(".photo-slot__preview").count();
@@ -163,16 +148,24 @@ check("перезагрузка: фото реально отображаетс�
 const page2 = await context.newPage();
 await page2.goto(`${BASE}/create/story`, { waitUntil: "networkidle" });
 await page2.waitForTimeout(2000);
-const meeting = await page2.inputValue("#meeting");
-check("новая вкладка: текст истории восстановлен", meeting === "В кофейне", meeting);
-const dedTo = await page2.inputValue("#dedication-to");
-check("новая вкладка: посвящение восстановлено", dedTo === "Маше", dedTo);
+const wishes = await page2.inputValue("#story-wishes");
+check("новая вкладка: пожелания к сюжету восстановлены", wishes === "Герои встречаются в кофейне и отправляются в горы.", wishes);
 await page2.close();
 
-// --- 8. RU: print доступен в preview ---
+await page.goto(`${BASE}/create/story`, { waitUntil: "networkidle" });
+await page.waitForSelector(".story-generate:not([disabled])");
+await page.locator(".story-generate").click();
+await page.waitForSelector(".story-result__title", { timeout: 45000 });
+await clickNext();
+await page.waitForURL(/\/preview(?:\?|$)/);
+check("переход на preview после генерации сюжета", page.url().includes("/preview"));
+
+// --- 8. RU: набор карточек соответствует PRINT_ENABLED ---
 await page.goto(`${BASE}/preview?o=birthday&s=manga&p=100&f=print`, { waitUntil: "networkidle" });
 await page.waitForTimeout(1500);
-check("RU: обе карточки формата", (await page.locator(".format-option").count()) === 2);
+const ruFormatCount = await page.locator(".format-option").count();
+const expectedRuFormats = process.env.PRINT_ENABLED === "true" ? 2 : 1;
+check("RU: набор карточек формата соответствует настройке печати", ruFormatCount === expectedRuFormats, String(ruFormatCount));
 
 // --- 9. EN: только digital, f=print нормализуется без мелькания ---
 await page.goto(`${BASE}/en/preview?o=birthday&s=manga&p=100&f=print`, { waitUntil: "domcontentloaded" });
@@ -186,13 +179,15 @@ await page.waitForTimeout(1200);
 check("EN лендинг: одна ценовая карточка", (await page.locator(".offer").count()) === 1);
 
 // --- 10. Backend недоступен: честная ошибка ---
-await page.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=print`, { waitUntil: "networkidle" });
-await page.waitForTimeout(1200);
-await page.context().setOffline(true);
-await slotInput(0).setInputFiles(file("offline.png", "image/png", PNG));
-await page.waitForTimeout(2500);
-check("backend недоступен: честное сообщение об ошибке сети", (await page.locator(".heroes-error").count()) >= 1);
-await page.context().setOffline(false);
+const offlineContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const offlinePage = await offlineContext.newPage();
+await offlinePage.goto(`${BASE}/create/heroes?o=birthday&s=manga&p=100&f=digital`, { waitUntil: "networkidle" });
+await offlinePage.waitForTimeout(1200);
+await offlineContext.setOffline(true);
+await offlinePage.locator("input[type=file]").first().setInputFiles(file("offline.png", "image/png", PNG));
+await offlinePage.waitForSelector(".heroes-error", { timeout: 10000 });
+check("backend недоступен: честное сообщение об ошибке сети", await offlinePage.locator(".heroes-error").isVisible());
+await offlineContext.close();
 
 check("страница без pageerror", errors.length === 0, errors.join("|").slice(0, 200));
 

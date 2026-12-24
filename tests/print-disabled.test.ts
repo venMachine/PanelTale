@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const previousPrintEnabled = process.env.PRINT_ENABLED;
@@ -11,11 +11,15 @@ let db: typeof import("../src/lib/db").db;
 let printEnabledByDefault: () => boolean;
 const createdOrderIds: string[] = [];
 const originalGuestLimit = process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
+const originalTrustedIpHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+const trustedIpHeader = "x-paneltale-test-client-ip";
+const testIp = `fd00::${Array.from({ length: 4 }, () => randomBytes(2).toString("hex")).join(":")}`;
+process.env.TRUSTED_CLIENT_IP_HEADER = trustedIpHeader;
 
 function jsonReq(url: string, method: string, body: unknown, token?: string) {
   return new Request(`http://test.local${url}`, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { "x-draft-token": token } : {}) },
+    headers: { "content-type": "application/json", [trustedIpHeader]: testIp, ...(token ? { "x-draft-token": token } : {}) },
     ...(method === "GET" || method === "HEAD" ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -41,10 +45,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const id of createdOrderIds) await db.order.delete({ where: { id } }).catch(() => {});
-  await db.$executeRaw`DELETE FROM "GuestDraftQuota" WHERE subject = 'ip:unknown'`;
+  await db.guestDraftQuota.deleteMany({ where: { subject: `ip:${testIp}` } });
   await db.$disconnect();
   if (originalGuestLimit === undefined) delete process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH;
   else process.env.GUEST_DRAFT_QUOTA_IP_PER_MONTH = originalGuestLimit;
+  if (originalTrustedIpHeader === undefined) delete process.env.TRUSTED_CLIENT_IP_HEADER;
+  else process.env.TRUSTED_CLIENT_IP_HEADER = originalTrustedIpHeader;
   if (previousPrintEnabled === undefined) delete process.env.PRINT_ENABLED;
   else process.env.PRINT_ENABLED = previousPrintEnabled;
 });

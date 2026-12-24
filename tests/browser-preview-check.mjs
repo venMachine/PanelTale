@@ -1,15 +1,18 @@
 // Браузерная проверка бесплатного предпросмотра + мобильной анимации.
 // Без скриншотов и видео. Все генерации — test provider (не AI).
 import { createRequire } from "node:module";
+import { BASE, EXE, toWebUrl, assertTestGenerationEnabled } from "./browser-config.mjs";
+import { lastLoginUrl } from "./browser-mail.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { resolve } from "node:path";
 const require = createRequire(resolve(process.cwd(), "package.json"));
 const { chromium } = require("playwright-core");
+assertTestGenerationEnabled();
 
-const BASE = "http://localhost:3210";
-const EXE = `${process.env.USERPROFILE}/AppData/Local/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe`;
-const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082", "hex");
+
+
+const PNG = await fs.readFile(path.resolve("apps/web/public/fake-comic/cover.png"));
 const EMAIL = `preview-${Date.now()}@example.com`;
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -17,13 +20,19 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
 };
 
-async function lastLoginUrl(email) {
-  const dir = path.resolve(".data/mail-outbox");
-  for (const f of (await fs.readdir(dir)).filter((f) => f.startsWith("login-")).sort().reverse()) {
-    const data = JSON.parse(await fs.readFile(path.join(dir, f), "utf8"));
-    if (data.to === email) return data.url;
-  }
-  throw new Error("no login email");
+async function loadedImage(locator) {
+  const handle = await locator.elementHandle();
+  if (!handle) return { ok: false, src: "" };
+  const ok = await locator.page().waitForFunction(
+    (img) => img?.complete && img.naturalWidth > 0 && img.getClientRects().length > 0,
+    handle,
+    { timeout: 15000 },
+  ).then(() => true).catch(() => false);
+  return { ok, src: (await locator.getAttribute("src")) || "" };
+}
+
+function imagePath(src) {
+  return src ? new URL(src, BASE).pathname : "";
 }
 
 async function wizardToPreview(page) {
@@ -33,14 +42,15 @@ async function wizardToPreview(page) {
   await page.locator("input[type=file]").nth(0).setInputFiles({ name: "a.png", mimeType: "image/png", buffer: PNG });
   await page.waitForSelector(".photo-slot__preview", { timeout: 10000 });
   await page.check("#photo-consent");
-  await page.locator(".wizard-edge--next").click();
-  await page.waitForTimeout(1500);
-  await page.fill("#meeting", "В кофейне");
-  await page.click(".story-question__label >> nth=1");
-  await page.waitForTimeout(300);
-  await page.fill("#likes", "Горы");
-  await page.locator(".wizard-edge--next").click();
-  await page.waitForTimeout(2500);
+  await page.locator(".steps__arrow--next:not(.steps__arrow--hidden)").click();
+  await page.waitForSelector("#story-wishes");
+  await page.fill("#story-wishes", "Герои встречаются в кофейне и отправляются в горы.");
+  await page.locator(".story-generate").click();
+  await page.waitForSelector(".story-result__title", { timeout: 45000 });
+  await page.locator(".steps__arrow--next:not(.steps__arrow--hidden)").click();
+  await page.waitForSelector(".regen:not([disabled])");
+  await page.locator(".regen").click();
+  await page.waitForSelector(".real-preview", { timeout: 45000 });
 }
 
 const browser = await chromium.launch({ headless: true, executablePath: EXE });
@@ -53,45 +63,56 @@ page.on("pageerror", (e) => errors.push(e.message));
 
 await wizardToPreview(page);
 check("preview: страница открылась", page.url().includes("/preview"), page.url());
-await page.waitForTimeout(2500);
-const statusSeen = await page.locator(".book-stage__status").textContent();
-check("preview: честный статус виден", /очереди|обложк|страниц|готовы|queued|cover|page/i.test(statusSeen ?? ""), statusSeen?.trim());
-await page.waitForSelector(".real-preview", { timeout: 30000 });
-check("preview: результат появился (обложка test provider)", await page.locator(".real-preview").first().isVisible());
-const coverSrc = await page.locator(".real-preview").first().getAttribute("src");
-check("preview: URL версионирован и подписан", /cover-v\d+\.png\?e=\d+&s=[0-9a-f]{64}/.test(coverSrc ?? ""), coverSrc?.slice(0, 90));
-const statusReady = await page.locator(".book-stage__status").textContent();
-check("preview: статус «готово» с пометкой не-ИИ", /тестов|не ИИ|test|not AI/i.test(statusReady ?? ""), statusReady?.trim());
+await page.waitForSelector(".real-preview", { timeout: 45000 });
+const previewImage = await loadedImage(page.locator(".real-preview").first());
+check("preview: результат появился (обложка test provider)", previewImage.ok, previewImage.src);
+const coverSrc = previewImage.src;
+check("preview: URL версионирован и подписан", /\/(?:preview\/cover-v\d+|full\/r\d+\/page-0)\.png\?e=\d+&s=[0-9a-f]{64}/.test(coverSrc), coverSrc.slice(0, 90));
+const coverResponse = await page.request.get(new URL(coverSrc, BASE).href);
+check("preview: обложка доступна по HTTP как image", coverResponse.status() === 200 && (coverResponse.headers()["content-type"] || "").startsWith("image/"), `${coverResponse.status()} ${coverResponse.headers()["content-type"] || ""}`);
 
 // --- 2. Перезагрузка: результат на месте ---
 await page.reload({ waitUntil: "networkidle" });
-await page.waitForTimeout(2500);
-check("preview: после reload результат сохраняется", (await page.locator(".real-preview").count()) === 2);
+await page.waitForSelector(".real-preview", { timeout: 30000 });
+const reloadedImage = await loadedImage(page.locator(".real-preview").first());
+check("preview: после reload результат сохраняется", (await page.locator(".real-preview").count()) === 1 && reloadedImage.ok && imagePath(reloadedImage.src) === imagePath(coverSrc), reloadedImage.src);
 
 // --- 3. Кабинет: вход, результат на странице заказа ---
+const draftId = await page.evaluate(() => JSON.parse(localStorage.getItem("pt_draft_ref")).id);
 await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
 await page.fill("#login-email", EMAIL);
+const firstLoginRequestedAt = Date.now();
 await page.click("button[type=submit], .btn");
 await page.waitForTimeout(1200);
-await page.goto((await lastLoginUrl(EMAIL)).replace("localhost:3000", "localhost:3210"), { waitUntil: "networkidle" });
+await page.goto(toWebUrl(await lastLoginUrl(EMAIL, firstLoginRequestedAt)), { waitUntil: "networkidle" });
 await page.waitForTimeout(2500);
 check("кабинет: вход выполнен", page.url().includes("/account"));
-await page.click(".order-row__actions .btn >> nth=-1");
-await page.waitForTimeout(2500);
-check("кабинет: предпросмотр заказа показан", (await page.locator(".order__preview img").count()) === 2);
+const orderRow = page.locator(`.pt-account-order[data-order-id="${draftId}"]`);
+await orderRow.locator(".pt-account-order__cover-btn:not([disabled])").waitFor({ timeout: 25000 });
+const accountImage = await loadedImage(orderRow.locator(".pt-account-order__cover-btn img"));
+check("кабинет: обложка заказа показана", accountImage.ok && imagePath(accountImage.src) === imagePath(coverSrc), accountImage.src);
+await orderRow.locator(".pt-account-order__title-btn").click();
+await page.waitForSelector(".pt-reader__image");
+const readerImage = await loadedImage(page.locator(".pt-reader__image"));
+check("кабинет: читалка открывает результат", readerImage.ok && imagePath(readerImage.src) === imagePath(coverSrc) && readerImage.src.includes(draftId), readerImage.src);
+await page.keyboard.press("Escape");
 
 // --- 4. Второе устройство ---
 const ctxB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const pageB = await ctxB.newPage();
 await pageB.goto(`${BASE}/login`, { waitUntil: "networkidle" });
 await pageB.fill("#login-email", EMAIL);
+const secondLoginRequestedAt = Date.now();
 await pageB.click("button[type=submit], .btn");
 await pageB.waitForTimeout(1200);
-await pageB.goto((await lastLoginUrl(EMAIL)).replace("localhost:3000", "localhost:3210"), { waitUntil: "networkidle" });
+await pageB.goto(toWebUrl(await lastLoginUrl(EMAIL, secondLoginRequestedAt)), { waitUntil: "networkidle" });
 await pageB.waitForTimeout(2500);
-await pageB.click(".order-row__actions .btn >> nth=-1");
-await pageB.waitForTimeout(2500);
-check("второе устройство: тот же результат", (await pageB.locator(".order__preview img").count()) === 2);
+const orderRowB = pageB.locator(`.pt-account-order[data-order-id="${draftId}"]`);
+await orderRowB.locator(".pt-account-order__title-btn:not([disabled])").waitFor({ timeout: 25000 });
+await orderRowB.locator(".pt-account-order__title-btn").click();
+await pageB.waitForSelector(".pt-reader__image");
+const readerImageB = await loadedImage(pageB.locator(".pt-reader__image"));
+check("второе устройство: тот же результат", readerImageB.ok && imagePath(readerImageB.src) === imagePath(coverSrc) && readerImageB.src.includes(draftId), readerImageB.src);
 
 // --- 5. Мобильная анимация главной: ширины и ориентация ---
 async function sweepViewport(width, height, label) {

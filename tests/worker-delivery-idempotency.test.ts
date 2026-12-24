@@ -64,6 +64,16 @@ afterAll(async () => {
 });
 
 describe("flow2 at-least-once consumer idempotency", () => {
+  it("completes an orphan story delivery without invoking generation", async () => {
+    const runStory = vi.fn();
+    const deps = storyDeps(runStory);
+
+    await expect(handleStory({ orderId: "test-delivery-definitely-missing", revision: 1, wishes: "orphan" }, deps)).resolves.toBeUndefined();
+
+    expect(runStory).toHaveBeenCalledTimes(0);
+    expect(deps.createProviders).toHaveBeenCalledTimes(0);
+  });
+
   it("does not invoke runStory again for a completed story delivery", async () => {
     const order = await makeStoryOrder("story_ready", 3);
     const before = (await db.order.findUniqueOrThrow({ where: { id: order.id } })).storyJson;

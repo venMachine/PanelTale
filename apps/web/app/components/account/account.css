@@ -1073,9 +1073,11 @@
   height: 100%;
   max-height: 100%;
   overflow: hidden;
+  touch-action: pan-y;
 }
 .pt-reader__page-wrapper--zoomed {
   overflow: auto;
+  touch-action: auto;
   -webkit-overflow-scrolling: touch;
   cursor: zoom-out;
 }

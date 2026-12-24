@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeAll } from "vitest";
+import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
@@ -212,6 +212,10 @@ describe("normalizeComicScript", () => {
     const dir = path.dirname(TMP_RAW_PATH);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(TMP_RAW_PATH, JSON.stringify(rawScript), "utf-8");
+  });
+
+  afterAll(() => {
+    fs.rmSync(TMP_RAW_PATH, { force: true });
   });
 
   it("reads a saved raw from disk without exposing its contents", () => {

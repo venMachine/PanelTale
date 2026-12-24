@@ -104,7 +104,7 @@ afterAll(async () => {
     await db.generation.deleteMany({ where: { orderId: id } }).catch(() => {});
     await db.comicRevision.deleteMany({ where: { orderId: id } }).catch(() => {});
     await db.page.deleteMany({ where: { orderId: id } }).catch(() => {});
-    await db.previewQuota.deleteMany({ where: { subject: { startsWith: "ip:" } } }).catch(() => {});
+
     await db.order.delete({ where: { id } }).catch(() => {});
   }
   await db.$disconnect();

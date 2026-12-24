@@ -485,14 +485,14 @@ describe("flow2 full-job: assertComicRevisionComplete → READY", () => {
 describe("flow2 full-job: без текстовой вёрстки и ревью", () => {
   it("full-job.ts не импортирует typesetComicRevision, runComicReview", async () => {
     const fs = await import("node:fs/promises");
-    const source = await fs.readFile("c:/work/proekt4/comicforge/src/lib/flow2/full-job.ts", "utf-8");
+    const source = await fs.readFile(path.resolve("src/lib/flow2/full-job.ts"), "utf-8");
     expect(source).not.toContain("typesetComicRevision");
     expect(source).not.toContain("runComicReview");
   });
 
   it("cover-job.ts не импортирует typesetComicRevision", async () => {
     const fs = await import("node:fs/promises");
-    const source = await fs.readFile("c:/work/proekt4/comicforge/src/lib/flow2/cover-job.ts", "utf-8");
+    const source = await fs.readFile(path.resolve("src/lib/flow2/cover-job.ts"), "utf-8");
     expect(source).not.toContain("typesetComicRevision");
   });
 });

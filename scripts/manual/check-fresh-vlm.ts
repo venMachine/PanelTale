@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { annotateSafeZones, runVlmQa, buildVlmPanelContext } from "../src/lib/flow2/vlm-qa";
-import type { PanelScript } from "../src/lib/generation/script";
+import { annotateSafeZones, runVlmQa, buildVlmPanelContext } from "../../src/lib/flow2/vlm-qa";
+import type { PanelScript } from "../../src/lib/generation/script";
+import { requirePaidLiveRun } from "./live-guard";
 
 const panels: PanelScript[] = [
   { panelId: "p1-1", region: { x: 0, y: 0, width: 1, height: 0.25 }, safeZone: { x: 0.03, y: 0.03, width: 0.44, height: 0.11 }, type: "narration", speaker: null, shot: "wide establishing shot", visual: "Ночной музей, витраж с пустой нишей, Ника и бронзовый кот Мартин" },
@@ -13,6 +14,8 @@ const panels: PanelScript[] = [
 ] as PanelScript[];
 
 async function main() {
+  requirePaidLiveRun();
+
   const dir = path.join(process.cwd(), ".data", "storage", "test-fresh");
   const raw = await fs.readFile(path.join(dir, "raw.png"));
   const page = await fs.readFile(path.join(dir, "page.png"));

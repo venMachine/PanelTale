@@ -560,7 +560,7 @@ describe("flow2 story: без typesetting", () => {
     // runFlow2StoryJob не импортирует и не вызывает typesetting
     // Это проверяется тем, что runner.ts не содержит импорта typesetting
     const runnerSource = await import("node:fs/promises").then((fs) =>
-      fs.readFile("c:/work/proekt4/comicforge/src/lib/flow2/runner.ts", "utf-8"),
+      fs.readFile(path.resolve("src/lib/flow2/runner.ts"), "utf-8"),
     );
     expect(runnerSource).not.toContain("typesetComicRevision");
     expect(runnerSource).not.toContain("typesetting");
