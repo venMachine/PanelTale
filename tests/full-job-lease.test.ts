@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Flow2FullJobPayload } from "../src/lib/flow2/full-queue";
+import { resumeFullComic } from "../src/lib/flow2/recovery";
 
 const storageDir = mkdtempSync(path.join(tmpdir(), "pt-storage-full-job-lease-"));
 process.env.STORAGE_LOCAL_DIR = storageDir;
@@ -61,6 +63,48 @@ async function makePaidWithCover(pageCount = 2) {
   return { order, revision: cover.revision };
 }
 
+async function resumeWithoutRegenerating(orderId: string, revision: number) {
+  const pagesBefore = await db.page.findMany({
+    where: { orderId },
+    select: { id: true, number: true, renderKey: true },
+    orderBy: { number: "asc" },
+  });
+  const generationsBefore = await db.generation.count({ where: { orderId } });
+  const provider = new FakeFlow2ImageProvider("gpt-image-2.6-sunburst");
+  const enqueue = vi.fn<(payload: Flow2FullJobPayload, options?: { singletonKey?: string }) => Promise<string>>(
+    async () => `t20-resume-${orderId}`,
+  );
+
+  const resumed = await resumeFullComic(orderId, { db, enqueue });
+  expect(resumed).toMatchObject({ status: "queued", orderId, revision, jobId: `t20-resume-${orderId}` });
+  expect(enqueue).toHaveBeenCalledTimes(1);
+  const payload = enqueue.mock.calls[0]![0];
+  expect(payload).toMatchObject({ orderId, revision, mode: "resume", flowVersion: 2 });
+
+  await handleFull(payload, {
+    db,
+    runFull: (id: string, revisionNumber: number) => runFlow2FullJob(id, revisionNumber, { provider }),
+    runStory: vi.fn(),
+    runCover: vi.fn(),
+    createProviders: vi.fn(),
+  } as never);
+
+  expect(provider.calls).toBe(0);
+  expect(await db.page.findMany({
+    where: { orderId },
+    select: { id: true, number: true, renderKey: true },
+    orderBy: { number: "asc" },
+  })).toEqual(pagesBefore);
+  expect(await db.generation.count({ where: { orderId } })).toBe(generationsBefore);
+  expect(await db.comicRevision.findUniqueOrThrow({
+    where: { orderId_revision: { orderId, revision } },
+  })).toMatchObject({ status: "ready", lockedBy: null, lockedUntil: null });
+  expect(await db.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({
+    status: "READY",
+    pdfKey: expect.any(String),
+  });
+}
+
 beforeAll(async () => {
   ({ db } = await import("../src/lib/db"));
   const flow2 = await import("../src/lib/flow2");
@@ -75,6 +119,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const id of createdOrders) {
+    await db.setting.deleteMany({ where: { key: `flow2:resume-counter:${id}` } }).catch(() => {});
     await db.adminEvent.deleteMany({ where: { orderId: id } }).catch(() => {});
     await db.generation.deleteMany({ where: { orderId: id } }).catch(() => {});
     await db.comicRevision.deleteMany({ where: { orderId: id } }).catch(() => {});
@@ -256,6 +301,8 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.lastSuccessPage).toBe(2);
     expect(storedRevision.errorReason).toContain("deterministic PDF failure");
     expect(storedRevision.errorReason).toContain("stage=pdf");
+
+    await resumeWithoutRegenerating(order.id, revision);
   });
 
   it("preserves generated pages and omits a next page when photo cleanup fails", async () => {
@@ -304,6 +351,8 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.status).toBe("interrupted");
     expect(storedRevision.lastSuccessPage).toBe(1);
     expect(storedRevision.errorReason).toContain("stage=cleanup");
+
+    await resumeWithoutRegenerating(order.id, revision);
   });
 
   it("keeps READY-transaction failure in finalization without inventing a next page", async () => {
@@ -356,6 +405,8 @@ describe("T-05 full-generation lease", () => {
     expect(storedRevision.lastSuccessPage).toBe(1);
     expect(storedRevision.errorReason).toContain("stage=finalize");
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("GENERATING");
+
+    await resumeWithoutRegenerating(order.id, revision);
   });
 
   it("clears a claimed lease when post-claim provider setup fails and allows retry", async () => {
