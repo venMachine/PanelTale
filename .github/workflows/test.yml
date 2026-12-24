@@ -91,6 +91,7 @@ jobs:
           node tests/browser-check.mjs
           node tests/browser-preview-check.mjs
           node tests/browser-edit-check.mjs
+          node tests/browser-flow2-full-e2e.mjs
       - name: Upload browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -98,6 +99,7 @@ jobs:
           name: browser-diagnostics
           path: |
             tests/.tmp/reader-redesign/
+            tests/.tmp/account-reader-download.pdf
             /tmp/paneltale-api.log
             /tmp/paneltale-worker.log
             /tmp/paneltale-web.log
