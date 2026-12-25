@@ -222,13 +222,13 @@ onBeforeUnmount(() => {
   transition: width 240ms ease;
 }
 .order-reader {
-  scroll-margin-top: 24px;
+  scroll-margin-top: var(--s5);
 }
 .order-reader__pages {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 32px;
-  margin-top: 24px;
+  gap: var(--s6);
+  margin-top: var(--s5);
 }
 .order-reader figure {
   min-width: 0;
@@ -237,17 +237,19 @@ onBeforeUnmount(() => {
 .order-reader img {
   width: 100%;
   height: auto;
-  border: 1px solid rgb(28 31 54 / 0.24);
-  background: var(--pt-account-navy);
+  border: 1px solid rgb(28 27 46 / 0.18);
+  border-radius: var(--radius);
+  background: var(--paper-deep);
+  object-fit: contain;
 }
 .order-reader figcaption {
-  margin-top: 12px;
-  font: italic 400 20px/24px var(--pt-account-serif);
+  margin-top: var(--s3);
+  font: italic 400 20px/24px var(--acc-display, "Tenor Sans", "Noto Sans SC", sans-serif);
 }
 @media (max-width: 767px) {
   .order-reader__pages {
     grid-template-columns: 1fr;
-    gap: 24px;
+    gap: var(--s5);
   }
   .order-reader figcaption {
     font-size: 16px;
