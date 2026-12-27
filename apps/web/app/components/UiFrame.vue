@@ -1,5 +1,4 @@
 <script setup lang="ts">
-/** Кадр комикса: базовый контейнер вместо карточки. selected — выбранный вариант (рамка halftone 3px). */
 withDefaults(
   defineProps<{ as?: string; tone?: "paper" | "field" | "deep" | "ink"; selected?: boolean; flush?: boolean }>(),
   { as: "div", tone: "field", selected: false, flush: false },

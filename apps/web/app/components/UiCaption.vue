@@ -1,5 +1,4 @@
 <script setup lang="ts">
-/** Плашка рассказчика: короткая подпись (срок, цена, «Пример»). offset — сдвиг за край кадра. */
 withDefaults(defineProps<{ offset?: "none" | "top-left" | "bottom-right" }>(), { offset: "none" });
 </script>
 

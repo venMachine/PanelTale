@@ -1,20 +1,24 @@
 :root {
-  --ink: #1c1b2e;
-  --paper: #f3eadb;
-  --vermilion: #e2492f;
-  --halftone: #3358a6;
-  --paper-deep: #e7dac3;
-  --ink-soft: #4a4860;
-  --paper-on-ink: rgb(243 234 219 / 0.72);
-  --field: #fffdf8;
+  --ink: #171715;
+  --paper: #f3f0e8;
+  --vermilion: #f05a38;
+  --halftone: #3155c6;
+  --paper-deep: #e8e3d7;
+  --ink-soft: #6d695f;
+  --paper-on-ink: rgb(243 240 232 / 0.72);
+  --field: #fffdf7;
+  --acid: #d8e875;
+  --line: #c8c2b5;
+  --success: #527a37;
 
-  --font-display: "Dela Gothic One", "ZCOOL KuaiLe", "Dela Fallback", sans-serif;
-  --font-text: "Golos Text Variable", "Noto Sans SC", "Golos Fallback", sans-serif;
+  --font-display: "Oswald", "ZCOOL KuaiLe", "Microsoft YaHei", "PingFang SC", "Oswald Fallback", sans-serif;
+  --font-text: "IBM Plex Sans", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Plex Fallback", sans-serif;
+  --font-note: "Bad Script", cursive;
 
-  --fs-display: clamp(2.5rem, 1.2rem + 4.4vw, 4.5rem);
-  --fs-h1: clamp(2.125rem, 1.4rem + 2.4vw, 3.25rem);
-  --fs-h2: clamp(1.625rem, 1.3rem + 1vw, 2.125rem);
-  --fs-h3: clamp(1.25rem, 1.15rem + 0.3vw, 1.375rem);
+  --fs-display: clamp(3rem, 1.2rem + 6vw, 7.125rem);
+  --fs-h1: clamp(2.9375rem, 2rem + 3.2vw, 5.875rem);
+  --fs-h2: clamp(2rem, 1.4rem + 2vw, 3.375rem);
+  --fs-h3: clamp(1.375rem, 1.2rem + 0.5vw, 1.75rem);
   --fs-body: clamp(1rem, 0.97rem + 0.12vw, 1.0625rem);
   --fs-small: 0.875rem;
 
@@ -26,14 +30,15 @@
   --s6: 32px;
   --s7: 48px;
   --s8: 72px;
-  --s9: 112px;
+  --s9: 96px;
 
-  --gutter: 12px;
-  --frame: 2px solid var(--ink);
-  --radius: 2px;
-  --container: 1200px;
-  --pad-x: clamp(16px, 4vw, 24px);
-  --section-gap: clamp(72px, 9vw, 112px);
-  --print-shadow: 4px 4px 0 var(--ink);
-  --halftone-dots: radial-gradient(rgb(51 88 166 / 0.18) 1px, transparent 1.4px) 0 0 / 6px 6px;
+  --gutter: 20px;
+  --frame: 1px solid var(--ink);
+  --radius: 0;
+  --container: 1520px;
+  --pad-x: clamp(16px, 3vw, 40px);
+  --section-gap: clamp(56px, 7vw, 96px);
+  --print-shadow: 5px 5px 0 var(--ink);
+  --halftone-dots: radial-gradient(rgb(49 85 198 / 0.16) 1px, transparent 1.4px) 0 0 / 6px 6px;
+  --cut-corner: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
 }

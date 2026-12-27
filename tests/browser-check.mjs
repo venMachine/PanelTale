@@ -76,9 +76,9 @@ await slotInput(1).setInputFiles(file("b2.jpg", "image/jpeg", JPEG));
 await page.waitForTimeout(2500);
 const src2 = await page.locator(".photo-slot__preview").nth(1).getAttribute("src");
 check("замена: URL сменился (версионирование)", oldSlotSrc !== src2 && src2 !== null);
-const fetchNew = await (async () => { const r = await fetch(src2); return { status: r.status, type: r.headers.get("content-type"), size: (await r.arrayBuffer()).byteLength }; })();
+const fetchNew = await (async () => { const r = await fetch(new URL(src2, BASE)); return { status: r.status, type: r.headers.get("content-type"), size: (await r.arrayBuffer()).byteLength }; })();
 check("замена: новый URL отдаёт новый файл сразу", fetchNew.status === 200 && fetchNew.size > 0 && (fetchNew.type ?? "").startsWith("image/"), JSON.stringify(fetchNew));
-const fetchOld = await (async () => (await fetch(oldSlotSrc)).status)();
+const fetchOld = await (async () => (await fetch(new URL(oldSlotSrc, BASE))).status)();
 check("замена: старый URL больше не отдаёт файл", fetchOld === 404, String(fetchOld));
 void src1;
 // повторная замена подряд

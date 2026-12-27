@@ -26,25 +26,17 @@ function closeMenu(restoreFocus = false) {
   menuOpen.value = false;
   if (restoreFocus) menuButton.value?.focus();
 }
-
 function onDocumentClick(event: MouseEvent) {
   if (menuRoot.value && !menuRoot.value.contains(event.target as Node)) closeMenu();
 }
-
 function onDocumentKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") closeMenu(true);
 }
-
-watch(
-  () => route.fullPath,
-  () => closeMenu(),
-);
-
+watch(() => route.fullPath, () => closeMenu());
 onMounted(() => {
   document.addEventListener("click", onDocumentClick);
   document.addEventListener("keydown", onDocumentKeydown);
 });
-
 onBeforeUnmount(() => {
   document.removeEventListener("click", onDocumentClick);
   document.removeEventListener("keydown", onDocumentKeydown);
@@ -52,7 +44,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="site-header" :class="`site-header--${tone}`">
+  <header class="site-header" :class="[`site-header--${tone}`, { 'site-header--compact': compact }]">
     <div class="container site-header__row">
       <NuxtLink :to="localePath('/')" class="logo">PanelTale</NuxtLink>
       <NuxtLink class="auth-link" :to="authPath">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
@@ -67,35 +59,20 @@ onBeforeUnmount(() => {
         <NuxtLink :to="`${localePath('/')}#faq`">{{ t("nav.faq") }}</NuxtLink>
       </nav>
       <div v-if="!compact" ref="menuRoot" class="mobile-menu">
-        <button
-          ref="menuButton"
-          type="button"
-          class="mobile-menu__button"
-          :aria-expanded="menuOpen"
-          aria-controls="mobile-menu-panel"
-          @click="menuOpen = !menuOpen"
-        >{{ t("nav.menu") }}</button>
+        <button ref="menuButton" type="button" class="mobile-menu__button" :aria-expanded="menuOpen" aria-controls="mobile-menu-panel" @click="menuOpen = !menuOpen">
+          <span class="mobile-menu__icon" aria-hidden="true"></span><span>{{ t("nav.menu") }}</span>
+        </button>
         <div v-show="menuOpen" id="mobile-menu-panel" class="mobile-menu__panel">
           <NuxtLink :to="`${localePath('/')}#styles`" @click="closeMenu()">{{ t("nav.styles") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#how`" @click="closeMenu()">{{ t("nav.how") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#prices`" @click="closeMenu()">{{ t("nav.prices") }}</NuxtLink>
           <NuxtLink :to="`${localePath('/')}#faq`" @click="closeMenu()">{{ t("nav.faq") }}</NuxtLink>
-          <a class="mobile-menu__support" :href="supportTelegramUrl" target="_blank" rel="noopener noreferrer" @click="closeMenu()">
-            <AppIcon name="headphones" :size="20" />
-            {{ t("nav.support") }}
-          </a>
+          <a class="mobile-menu__support" :href="supportTelegramUrl" target="_blank" rel="noopener noreferrer" @click="closeMenu()"><AppIcon name="headphones" :size="20" />{{ t("nav.support") }}</a>
           <NuxtLink class="mobile-menu__auth" :to="authPath" @click="closeMenu()">{{ email ? t("nav.cabinet") : t("nav.login") }}</NuxtLink>
         </div>
       </div>
       <div class="lang" :aria-label="t('nav.language')">
-        <a
-          v-for="language in languages"
-          :key="language.code"
-          :href="switchLocalePath(language.code)"
-          :lang="language.code"
-          :aria-current="locale === language.code ? 'page' : undefined"
-          @click.prevent="setLocale(language.code)"
-        >{{ language.label }}</a>
+        <a v-for="language in languages" :key="language.code" :href="switchLocalePath(language.code)" :lang="language.code" :aria-current="locale === language.code ? 'page' : undefined" @click.prevent="setLocale(language.code)">{{ language.label }}</a>
       </div>
     </div>
   </header>
@@ -104,7 +81,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .site-header {
   position: relative;
-  z-index: 10;
+  z-index: 20;
+  color: var(--ink);
 }
 .site-header--ink {
   color: var(--paper);
@@ -112,168 +90,152 @@ onBeforeUnmount(() => {
 .site-header__row {
   display: flex;
   align-items: center;
-  gap: var(--s6);
-  min-height: 72px;
+  gap: var(--s5);
+  min-height: 88px;
+  border-bottom: 1px solid currentColor;
 }
 .logo {
-  font: 400 1.375rem/1 var(--font-display);
-  color: inherit;
-  text-decoration: none;
+  order: 1;
+  flex: none;
 }
 .nav {
+  order: 2;
   display: flex;
+  align-items: center;
   gap: var(--s5);
   margin-left: auto;
 }
 .nav a,
 .lang a,
-.auth-link {
-  color: inherit;
-  text-decoration: none;
-  font-weight: 500;
-}
-.nav a:hover {
-  text-decoration: underline;
-}
+.auth-link,
 .support-link {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
-  gap: var(--s2, 0.375rem);
   color: inherit;
-  text-decoration: none;
+  font-size: 0.875rem;
   font-weight: 500;
+  text-decoration: none;
+}
+.nav a:hover,
+.auth-link:hover,
+.support-link:hover {
+  color: var(--vermilion);
+}
+.support-link {
+  order: 3;
+  gap: var(--s2);
   white-space: nowrap;
 }
-.support-link:hover {
-  text-decoration: underline;
-}
-.support-link:focus-visible {
-  outline: 2px solid var(--vermilion);
-  outline-offset: 3px;
-  border-radius: 2px;
-}
 .lang {
+  order: 4;
   display: flex;
-  gap: var(--s3);
-  font-size: var(--fs-small);
+  align-items: center;
+  gap: var(--s2);
 }
 .lang a {
-  opacity: 0.7;
+  min-width: 36px;
+  justify-content: center;
+  opacity: 0.65;
 }
 .lang a[aria-current="page"] {
   opacity: 1;
   text-decoration: underline;
 }
+.auth-link {
+  order: 5;
+  text-decoration: underline;
+}
 .mobile-menu {
   display: none;
   position: relative;
-  font-size: var(--fs-small);
+  order: 4;
 }
 .mobile-menu__button {
-  padding: 0;
+  min-width: 48px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: 0 var(--s2);
   border: 0;
   background: transparent;
   color: inherit;
-  font: inherit;
-  font-weight: 500;
   cursor: pointer;
 }
-.mobile-menu__button:focus-visible {
-  outline: 2px solid var(--vermilion);
-  outline-offset: 3px;
+.mobile-menu__button > span:last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
+.mobile-menu__icon,
+.mobile-menu__icon::before,
+.mobile-menu__icon::after {
+  display: block;
+  width: 24px;
+  height: 2px;
+  background: currentColor;
+}
+.mobile-menu__icon {
+  position: relative;
+}
+.mobile-menu__icon::before,
+.mobile-menu__icon::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.mobile-menu__icon::before { top: -7px; }
+.mobile-menu__icon::after { top: 7px; }
 .mobile-menu__panel {
   position: absolute;
-  top: calc(100% + 12px);
+  top: calc(100% + 8px);
   right: 0;
-  z-index: 20;
+  z-index: 30;
   display: grid;
-  min-width: 160px;
-  padding: var(--s3) var(--s4);
-  border: 1px solid currentColor;
+  width: min(320px, calc(100vw - 32px));
+  padding: var(--s2) var(--s4);
+  border: 1px solid var(--paper);
   background: var(--ink);
   color: var(--paper);
+  box-shadow: 6px 6px 0 var(--vermilion);
 }
 .mobile-menu__panel a {
-  padding-block: var(--s2);
-  color: inherit;
-  text-decoration: none;
-}
-.mobile-menu__panel a:focus-visible {
-  outline: 2px solid var(--vermilion);
-  outline-offset: 2px;
-}
-.mobile-menu__auth {
-  display: none;
-}
-.mobile-menu__support {
+  min-height: 48px;
   display: flex;
   align-items: center;
-  gap: var(--s2, 0.375rem);
-  padding-block: var(--s2);
+  gap: var(--s2);
+  border-bottom: 1px solid rgb(243 240 232 / 0.2);
   color: inherit;
   text-decoration: none;
 }
-.mobile-menu__support:focus-visible {
-  outline: 2px solid var(--vermilion);
-  outline-offset: 2px;
+.mobile-menu__panel a:last-child {
+  border-bottom: 0;
 }
-@media (max-width: 1023px) {
-  .site-header__row {
-    gap: var(--s4);
-  }
-  .auth-link {
-    display: none;
-  }
-  .mobile-menu {
-    display: block;
-    margin-left: auto;
-  }
-  .nav {
-    display: none;
-  }
-  .support-link__text {
-    display: none;
-  }
-  .mobile-menu__auth {
-    display: block;
-    margin-top: var(--s2);
-    padding-top: var(--s3) !important;
-    border-top: 1px solid rgb(243 234 219 / 0.25);
-  }
+@media (max-width: 1100px) {
+  .site-header__row { gap: var(--s3); }
+  .nav { gap: var(--s3); }
+  .support-link__text { display: none; }
+}
+@media (max-width: 900px) {
+  .site-header__row { min-height: 68px; }
+  .logo { margin-right: auto; }
+  .nav, .auth-link { display: none; }
+  .site-header--compact .auth-link { display: inline-flex; order: 4; margin-left: 0; font-size: 0.75rem; }
+  .support-link { order: 2; }
+  .lang { order: 3; }
+  .mobile-menu { display: block; }
+  .mobile-menu__auth { display: flex; }
 }
 @media (max-width: 430px) {
-  .site-header__row {
-    gap: var(--s3);
-  }
-  .mobile-menu__button {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 var(--s2);
-    border: 1px solid currentColor;
-  }
-  .lang {
-    gap: var(--s2);
-  }
-  .lang a {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    min-height: 44px;
-    white-space: nowrap;
-  }
+  .site-header__row { gap: var(--s1); }
+  .support-link { display: none; }
+  .lang a { min-width: 44px; font-size: 0.75rem; }
 }
 @media (max-width: 360px) {
-  .site-header__row {
-    gap: var(--s1);
-  }
-  .lang {
-    gap: var(--s1);
-  }
-  .lang a {
-    min-width: 20px;
-  }
+  .lang a:not([aria-current="page"]) { display: none; }
 }
 </style>

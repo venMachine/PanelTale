@@ -368,7 +368,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 .style-stage__title-mask h2 {
   color: var(--paper);
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 48px;
   line-height: 1.1;
   letter-spacing: 0;
@@ -378,7 +378,7 @@ function onKeydown(event: KeyboardEvent) {
   max-width: 52ch;
   margin: 8px 0 0;
   color: rgb(243 234 219 / 0.72);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -415,7 +415,7 @@ function onKeydown(event: KeyboardEvent) {
   border-radius: 0;
   background: transparent;
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 12px;
   line-height: 24px;
   text-align: left;
@@ -448,7 +448,7 @@ function onKeydown(event: KeyboardEvent) {
 .style-option__number {
   flex: 0 0 auto;
   color: rgb(243 234 219 / 0.6);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -456,7 +456,7 @@ function onKeydown(event: KeyboardEvent) {
   color: var(--ink-soft);
 }
 .style-option__name {
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 1.375rem;
   line-height: 24px;
   letter-spacing: 0;
@@ -479,7 +479,7 @@ function onKeydown(event: KeyboardEvent) {
   gap: 8px;
   margin: 20px 0 0;
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 400;
   line-height: 24px;
@@ -604,46 +604,55 @@ function onKeydown(event: KeyboardEvent) {
     height: 8px;
   }
 }
-@media (min-width: 1280px) and (max-height: 1200px) {
-  .style-layout {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-  }
-  .style-stage {
-    top: -24px;
-    height: calc(100% + 48px);
-  }
-  .style-stage__book {
-    top: 280px;
-    width: 240px;
-    height: 353px;
-  }
-  .style-stage__cover,
-  .style-stage__cover :deep(picture),
-  .style-stage__cover :deep(img) {
-    width: 210px;
-    height: 315px;
-  }
-  .style-panel {
-    margin-top: 48px;
-    padding: 24px;
-  }
+@media (min-width: 1024px) {
+  .style-layout { display: contents; height: auto; }
+  .style-preview { grid-column: 1; grid-row: 1 / 3; width: 100%; height: calc(100vh - 300px); min-height: 450px; }
+  .style-stage { position: relative; top: auto; left: auto; width: 100%; height: 100%; clip-path: polygon(0 0, 94% 0, 100% 8%, 100% 100%, 7% 100%, 0 92%); }
+  .style-stage__backdrop :deep(img) { filter: none; transform: none; object-position: center 32%; }
+  .style-stage__book { display: none; }
+  .style-stage__shade { background: linear-gradient(transparent 48%, rgb(23 23 21 / 0.88)); }
+  .style-stage__caption { right: 28px; bottom: 28px; left: 28px; }
+  .style-stage__title-mask h2 { font-family: var(--font-display); font-size: 3.5rem; font-weight: 500; text-transform: uppercase; }
+  .style-stage__tagline { font-family: var(--font-text); color: var(--paper); }
+  .style-panel { grid-column: 2; grid-row: 2; width: 100%; max-width: none; height: auto; margin: 0; padding: 0; background: transparent; }
+}
+.style-options { border-top: 1px solid rgb(243 240 232 / 0.35); }
+.style-option,
+.style-option:first-child { height: 60px; min-height: 60px; grid-template-columns: minmax(0, 1fr) 26px; padding: 0 12px 0 0; border: 0; border-bottom: 1px solid rgb(243 240 232 / 0.22); font-family: var(--font-text); }
+.style-option:hover { padding-left: 12px; background: rgb(243 240 232 / 0.06); }
+.style-option--selected,
+.style-option--selected:hover { padding-left: 12px; background: var(--acid); color: var(--ink); }
+.style-option__name { font-family: var(--font-text); font-size: 0.9375rem; font-weight: 500; }
+.style-option__number { font-family: var(--font-display); font-size: 1rem; }
+.style-option--selected .style-option__number { color: var(--ink); }
+.style-option__marker { width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid rgb(243 240 232 / 0.45); background: transparent; clip-path: none; }
+.style-option--selected .style-option__marker { border-color: var(--ink); background: var(--ink); }
+.style-option--selected .style-option__marker::after { content: "✓"; color: var(--acid); font-size: 0.875rem; }
+.style-summary { font-family: var(--font-text); font-size: 0.8125rem; }
+.style-summary svg { color: var(--acid); }
+@media (max-width: 1023px) {
+  .style-layout { display: flex; flex-direction: column; height: auto; gap: 0; }
+  .style-panel { order: 1; width: 100%; max-width: none; height: auto; margin: 0; padding: 0; background: transparent; }
+  .style-preview { order: 2; width: 100%; margin-top: var(--s5); }
+  .style-stage { position: relative; top: auto; left: auto; width: 100%; height: 280px; clip-path: polygon(0 0, 95% 0, 100% 12%, 100% 100%, 6% 100%, 0 88%); }
+  .style-stage__backdrop :deep(img) { filter: none; transform: none; object-position: center 32%; }
+  .style-stage__book { display: none; }
+  .style-stage__shade { background: linear-gradient(transparent 40%, rgb(23 23 21 / 0.9)); }
+  .style-stage__caption { right: 20px; bottom: 20px; left: 20px; }
+  .style-stage__title-mask h2 { font-family: var(--font-display); font-size: 2rem; text-transform: uppercase; }
+  .style-stage__tagline { font-family: var(--font-text); font-size: 0.75rem; color: var(--paper); }
+}
+@media (max-width: 760px) {
   .style-option,
-  .style-option:first-child {
-    height: 48px;
-    padding-block: 12px;
-  }
-  .style-panel :deep(.page-count) {
-    gap: 8px;
-    margin-top: 20px;
-  }
-  .style-panel :deep(.page-count select) {
-    min-height: 48px;
-    padding-block: 12px;
-  }
-  .style-summary {
-    margin-top: 12px;
-  }
+  .style-option:first-child,
+  .style-option:hover { height: 52px; min-height: 52px; padding: 0 8px 0 0; border-bottom: 1px solid rgb(243 240 232 / 0.22); }
+  .style-option--selected,
+  .style-option--selected:hover { padding-left: 12px; }
+  .style-option__name { font-size: 0.875rem; }
+  .style-stage { height: 230px; }
+}
+@media (min-width: 1024px) and (max-height: 800px) {
+  .style-preview { height: calc(100vh - 240px); min-height: 400px; }
+  .style-option, .style-option:first-child { height: 48px; min-height: 48px; }
 }
 </style>

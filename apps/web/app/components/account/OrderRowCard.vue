@@ -59,7 +59,7 @@ const canRead = computed(() => Boolean(props.order.pageUrls?.length || props.ord
       </button>
     </div>
     <div class="pt-account-order__info">
-      <p class="pt-account-order__kicker">{{ t("account.comicNumber", { number }) }} — {{ t("account.updated") }} {{ formattedDate }}</p>
+      <p class="pt-account-order__kicker">{{ t("account.comicNumber", { number }) }} · {{ t("account.updated") }} {{ formattedDate }}</p>
       <h3 class="pt-account-order__title">
         <button
           type="button"

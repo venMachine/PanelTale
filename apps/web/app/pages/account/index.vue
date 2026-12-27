@@ -43,7 +43,7 @@ let readerPagesReq = 0;
 const readerTitle = computed(() => {
   const order = orders.value.find((item) => item.id === readerOrderId.value);
   if (!order) return t("account.reader.dialogLabel");
-  return `${order.title || t("account.untitled")} — ${t(`styles.items.${order.styleId}.name`)}`;
+  return `${order.title || t("account.untitled")} · ${t(`styles.items.${order.styleId}.name`)}`;
 });
 let previousActiveElement: HTMLElement | null = null;
 let previousBodyOverflow = "";

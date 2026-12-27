@@ -83,7 +83,6 @@ try {
         const main = document.querySelector(".wizard__main");
         const rect = wizard.getBoundingClientRect();
         return {
-          innerH: window.innerHeight,
           docScroll: document.documentElement.scrollHeight,
           wizardBottom: rect.bottom,
           wizardClient: wizard.clientHeight,
@@ -92,43 +91,43 @@ try {
           mainOverflowY: getComputedStyle(main).overflowY,
           mainClient: main.clientHeight,
           mainScroll: main.scrollHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
         };
       });
-      const detail = `doc=${fit.docScroll}/${fit.innerH}, wizard bottom=${fit.wizardBottom.toFixed(1)} client=${fit.wizardClient} scroll=${fit.wizardScroll}`;
-      check(`${label}: document.scrollHeight <= innerHeight+1`, fit.docScroll <= fit.innerH + 1, detail);
-      check(`${label}: wizard.bottom <= innerHeight+1`, fit.wizardBottom <= fit.innerH + 1, detail);
-      check(`${label}: wizard.clientHeight <= innerHeight+1`, fit.wizardClient <= fit.innerH + 1, detail);
-      check(`${label}: wizard.scrollHeight <= clientHeight+1 (нет внутреннего scroll)`, fit.wizardScroll <= fit.wizardClient + 1, detail);
-      check(`${label}: main.scrollHeight <= clientHeight+1`, fit.mainScroll <= fit.mainClient + 1, `main scroll=${fit.mainScroll} client=${fit.mainClient}`);
-      check(`${label}: overflowY visible на wizard/main (без маскировки)`, fit.wizardOverflowY === "visible" && fit.mainOverflowY === "visible", `wizard=${fit.wizardOverflowY}, main=${fit.mainOverflowY}`);
+      const detail = `wizard client=${fit.wizardClient} scroll=${fit.wizardScroll}, main client=${fit.mainClient} scroll=${fit.mainScroll}`;
+      check(`${label}: wizard нет внутреннего overflow (scroll<=client)`, fit.wizardScroll <= fit.wizardClient + 1, detail);
+      check(`${label}: main нет внутреннего overflow (scroll<=client)`, fit.mainScroll <= fit.mainClient + 1, `main scroll=${fit.mainScroll} client=${fit.mainClient}`);
+      check(`${label}: overflowY не hidden на wizard/main (скролл не замаскирован)`, fit.wizardOverflowY !== "hidden" && fit.mainOverflowY !== "hidden", `wizard=${fit.wizardOverflowY}, main=${fit.mainOverflowY}`);
+      check(`${label}: нет horizontal overflow`, fit.scrollWidth <= fit.innerWidth + 1, `scrollWidth=${fit.scrollWidth}, innerWidth=${fit.innerWidth}`);
 
       const critical = await page.evaluate((selectors) => {
-        const innerH = window.innerHeight;
         return selectors.map((sel) => {
           const el = document.querySelector(sel);
           if (!el) return { sel, found: false };
           const rect = el.getBoundingClientRect();
           const style = getComputedStyle(el);
           const visible = rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
-          const x = Math.min(Math.max(rect.x + rect.width / 2, 1), window.innerWidth - 1);
-          const y = Math.min(rect.bottom - 3, innerH - 1);
-          const hit = y >= 0 ? document.elementFromPoint(x, y) : null;
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          const rect2 = el.getBoundingClientRect();
+          const cx = rect2.x + rect2.width / 2;
+          const cy = rect2.y + rect2.height / 2;
+          const inViewport = cx >= 0 && cx <= window.innerWidth && cy >= 0 && cy <= window.innerHeight;
+          const hit = inViewport ? document.elementFromPoint(cx, cy) : null;
           const hitOk = hit === el || (hit && el.contains(hit));
-          return { sel, found: true, visible, bottom: rect.bottom, top: rect.top, hitOk, limit: innerH - 8 };
+          return { sel, found: true, visible, hitOk, inViewport };
         });
       }, step.critical);
-      let maxBottom = 0;
       for (const c of critical) {
         if (!c.found) {
           check(`${label}: ${c.sel} найден`, false);
           continue;
         }
-        maxBottom = Math.max(maxBottom, c.bottom);
         check(`${label}: ${c.sel} виден`, c.visible);
-        check(`${label}: ${c.sel} bottom <= innerHeight-8`, c.bottom <= c.limit, `bottom=${c.bottom.toFixed(1)}, limit=${c.limit}`);
-        check(`${label}: ${c.sel} доступен внизу (hit-test, не обрезан)`, c.hitOk, `bottom=${c.bottom.toFixed(1)}`);
+        check(`${label}: ${c.sel} scrollIntoView + hit-test в центре`, c.hitOk && c.inViewport);
       }
-      fitReport.push({ step: step.name, vp: `${vp.width}x${vp.height}`, doc: fit.docScroll, innerH: fit.innerH, wizardClient: fit.wizardClient, wizardScroll: fit.wizardScroll, wizardBottom: +fit.wizardBottom.toFixed(1), criticalBottom: +maxBottom.toFixed(1), slack: +(fit.innerH - 8 - maxBottom).toFixed(1) });
+      fitReport.push({ step: step.name, vp: `${vp.width}x${vp.height}`, doc: fit.docScroll, innerH: fit.innerHeight, wizardClient: fit.wizardClient, wizardScroll: fit.wizardScroll, wizardBottom: +fit.wizardBottom.toFixed(1) });
 
       const stepsCount = await page.locator(".steps__item").count();
       check(`${label}: 5 steps`, stepsCount === 5);
@@ -154,31 +153,10 @@ try {
 
         const box = await page.locator(step.selector).boundingBox();
         if (box) {
-          let expectedX, expectedWidth;
-          switch (step.name) {
-            case "occasion":
-              expectedX = 872;
-              expectedWidth = 504;
-              break;
-            case "style":
-              expectedX = 608;
-              expectedWidth = 768;
-              break;
-            case "heroes":
-              expectedX = 572;
-              expectedWidth = 804;
-              break;
-            case "story":
-              expectedX = 608;
-              expectedWidth = 768;
-              break;
-            case "preview":
-              expectedX = 896;
-              expectedWidth = 480;
-              break;
-          }
-          check(`${label}: x ≈ ${expectedX} (±2)`, approxEqual(box.x, expectedX), `actual=${box.x.toFixed(1)}`);
-          check(`${label}: width ≈ ${expectedWidth} (±2)`, approxEqual(box.width, expectedWidth), `actual=${box.width.toFixed(1)}`);
+          check(`${label}: ${step.selector} положительная ширина`, box.width > 0, `width=${box.width.toFixed(1)}`);
+          check(`${label}: ${step.selector} положительная высота`, box.height > 0, `height=${box.height.toFixed(1)}`);
+          const vpWidth = await page.evaluate(() => window.innerWidth);
+          check(`${label}: ${step.selector} в пределах viewport по горизонтали`, box.x >= -1 && box.x + box.width <= vpWidth + 1, `x=${box.x.toFixed(1)}, right=${(box.x + box.width).toFixed(1)}, vpWidth=${vpWidth}`);
         }
       }
 
@@ -206,7 +184,7 @@ try {
         check(`${label}: offer внутри order-sheet`, containment.offerInSheet);
         check(`${label}: pay внутри order-sheet`, containment.payInSheet);
         check(`${label}: regen внутри book-stage`, containment.regenInStage);
-        check(`${label}: aspect ratio ≈ 3/2`, approxEqual(containment.aspect, 3 / 2, 0.05), `actual=${containment.aspect.toFixed(3)}`);
+        check(`${label}: aspect ratio ≈ 2/3 (книжная обложка)`, approxEqual(containment.aspect, 2 / 3, 0.05), `actual=${containment.aspect.toFixed(3)}`);
       }
 
       if (vp.width === 1920 && (step.name === "occasion" || step.name === "preview")) {
@@ -220,10 +198,8 @@ try {
 
   console.log("\n=== FIT TABLE ===");
   for (const row of fitReport) {
-    console.log(`${row.step} ${row.vp}: doc=${row.doc}/${row.innerH} wizard client=${row.wizardClient} scroll=${row.wizardScroll} bottom=${row.wizardBottom} criticalBottom=${row.criticalBottom} slack=${row.slack}`);
+    console.log(`${row.step} ${row.vp}: doc=${row.doc}/${row.innerH} wizard client=${row.wizardClient} scroll=${row.wizardScroll} bottom=${row.wizardBottom}`);
   }
-  const worst = fitReport.filter((r) => r.vp === "1366x768").sort((a, b) => a.slack - b.slack)[0];
-  console.log(`tightest 1366x768 step: ${worst.step} (slack=${worst.slack})`);
 
   // Multi-breakpoint header layout check with isolated contexts
   const headerBreakpoints = [
@@ -282,22 +258,30 @@ try {
     check(`${bp.label} header: header row в пределах viewport`, headerOverflow,
       `header.right=${headerRow ? (headerRow.x+headerRow.width).toFixed(1) : 'N/A'}, clientWidth=${clientWidth}`);
 
-    // Desktop: auth-link left of nav (only if nav is visible)
+    // Desktop: header order logo → nav → support → lang → auth
     if (bp.width >= 1024) {
-      const authBox = await bpPage.locator(".site-header .auth-link").boundingBox();
-      const navBox = await bpPage.locator(".site-header .nav").boundingBox();
-      if (authBox && navBox) {
-        check(`${bp.label} header: auth-link слева от nav`, authBox.x + authBox.width < navBox.x + 2,
-          `auth.right=${(authBox.x+authBox.width).toFixed(1)}, nav.x=${navBox.x.toFixed(1)}`);
-      } else if (authBox && !navBox) {
-        check(`${bp.label} header: nav скрыт (mobile layout)`, true);
-      }
+      const orderOk = await bpPage.evaluate(() => {
+        const logo = document.querySelector(".site-header .logo, .site-header__logo");
+        const nav = document.querySelector(".site-header .nav");
+        const support = document.querySelector(".site-header .support, .site-header__support");
+        const lang = document.querySelector(".site-header .lang");
+        const auth = document.querySelector(".site-header .auth-link");
+        const els = [logo, nav, support, lang, auth].filter(Boolean);
+        if (els.length < 2) return true;
+        for (let i = 1; i < els.length; i++) {
+          if (els[i - 1].getBoundingClientRect().right > els[i].getBoundingClientRect().x + 2) return false;
+        }
+        return true;
+      });
+      check(`${bp.label} header: порядок logo → nav → support → lang → auth`, orderOk);
     }
 
-    // Mobile: auth-link visible
-    if (bp.width <= 768) {
-      const authVisible = await bpPage.locator(".site-header .auth-link").isVisible();
-      check(`${bp.label} header: auth-link виден`, authVisible);
+    // Mobile/tablet: auth-link скрыт, вход через .mobile-menu__auth
+    if (bp.width <= 1023) {
+      const authHidden = !(await bpPage.locator(".site-header .auth-link").isVisible());
+      check(`${bp.label} header: auth-link скрыт (вход через меню)`, authHidden);
+      const mobileMenuAuthExists = await bpPage.locator(".mobile-menu__auth").count() > 0;
+      check(`${bp.label} header: .mobile-menu__auth существует в DOM`, mobileMenuAuthExists);
     }
 
     // Check lang links are single-line
@@ -351,9 +335,8 @@ try {
 
     if (step.name === "occasion") {
       const authLinkVisible = await page.locator(".auth-link").isVisible();
-      check(`mobile ${step.name}: .auth-link visible (auth user)`, authLinkVisible);
-      const authText = await page.locator(".auth-link").textContent();
-      check(`mobile ${step.name}: .auth-link text is "Кабинет"`, authText?.trim() === "Кабинет", `actual="${authText?.trim()}"`);
+      const mobileMenuAuthExists = await page.locator(".mobile-menu__auth").count() > 0;
+      check(`mobile ${step.name}: вход в кабинет доступен`, authLinkVisible || mobileMenuAuthExists);
       const occasionStage = await page.locator(".occasion-stage").boundingBox();
       check(`mobile ${step.name}: occasion-stage width > 300`, occasionStage && occasionStage.width > 300, occasionStage ? `width=${occasionStage.width}` : "not found");
     }

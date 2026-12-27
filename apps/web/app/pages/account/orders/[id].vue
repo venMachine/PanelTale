@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
 }
 .order-reader figcaption {
   margin-top: var(--s3);
-  font: italic 400 20px/24px var(--acc-display, "Tenor Sans", "Noto Sans SC", sans-serif);
+  font: 400 0.875rem/1.5 var(--font-text);
 }
 @media (max-width: 767px) {
   .order-reader__pages {

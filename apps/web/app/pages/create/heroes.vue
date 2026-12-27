@@ -260,7 +260,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   height: 24px;
   margin: 0 0 12px;
   color: var(--paper-on-ink);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 12px;
   line-height: 24px;
 }
@@ -309,7 +309,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   gap: 2px;
 }
 .cast-person__copy strong {
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 20px;
   font-weight: 400;
   letter-spacing: -0.03em;
@@ -338,7 +338,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   border: 1px solid rgb(243 234 219 / 0.2);
   background: transparent;
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 400;
   box-shadow: none;
@@ -362,7 +362,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
 }
 .hero-sheet__head p {
   margin: 0;
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 30px;
   line-height: 24px;
 }
@@ -370,7 +370,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   position: absolute;
   top: 19px;
   right: 0;
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 12px;
   line-height: 24px;
 }
@@ -401,7 +401,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   display: block;
   height: 24px;
   color: var(--ink);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 12px;
   font-weight: 400;
   line-height: 24px;
@@ -417,7 +417,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 20px;
   line-height: 24px;
   letter-spacing: 0;
@@ -438,14 +438,14 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   height: 96px;
   min-height: 0;
   padding: 12px 18px;
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   line-height: 24px;
   resize: none;
 }
 .field textarea::placeholder {
   color: var(--ink-soft);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 13px;
   opacity: 0.8;
 }
@@ -531,7 +531,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   top: 12px;
   left: 14px;
   color: var(--ink-soft);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 11px;
   line-height: 24px;
 }
@@ -539,7 +539,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   display: grid;
   justify-items: center;
   gap: 10px;
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 24px;
   text-align: center;
@@ -569,7 +569,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   border: 0;
   background: transparent;
   color: var(--ink);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 13px;
   font-weight: 400;
   line-height: 24px;
@@ -582,7 +582,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   top: 606px;
   left: 44px;
   margin: 0;
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 13px;
   font-weight: 400;
   line-height: 24px;
@@ -654,7 +654,7 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
   padding: 22px 64px;
   background: #10152a;
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 13px;
   line-height: 24px;
 }
@@ -898,100 +898,86 @@ onBeforeUnmount(() => document.removeEventListener("click", guardNext, true));
     gap: 4px;
   }
 }
-@media (min-width: 1280px) and (max-height: 1200px) {
-  .heroes-scene {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-  }
-  .hero-sheet {
-    height: 100%;
-  }
-  .hero-bookmark {
-    top: 180px;
-    width: 120px;
-  }
-  .hero-bookmark__cover {
-    width: 120px;
-    height: 176px;
-  }
-  .hero-bookmark__cover::after {
-    top: 7px;
-    left: 7px;
-    width: 106px;
-    height: 160px;
-  }
-  .hero-bookmark__cover :deep(img) {
-    width: 106px;
-    height: 160px;
-  }
-  .hero-cast {
-    top: 180px;
-    left: 150px;
-    width: 310px;
-  }
-  .add-hero.btn--secondary {
-    min-height: 44px;
-  }
-  .hero-sheet__head {
-    top: 24px;
-    right: 32px;
-    left: 32px;
-  }
-  .hero-sheet__fields {
-    top: 64px;
-    right: 32px;
-    left: 32px;
-  }
-  .hero-sheet__fields .field input {
-    height: 44px;
-    margin-top: 8px;
-  }
-  .photo-sheet {
-    top: 156px;
-    right: 32px;
-    left: 32px;
-    width: auto;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .photo-slot {
-    width: 100%;
-    height: 110px;
-    padding: 10px;
-  }
-  .photo-slot__action {
-    gap: 4px;
-    font-size: 11px;
-    line-height: 16px;
-  }
-  .photo-slot__action svg {
-    width: 16px;
-    height: 16px;
-  }
-  .appearance-field {
-    top: 276px;
-    right: 32px;
-    left: 32px;
-  }
-  .appearance-field textarea {
-    height: 64px;
-    margin-top: 8px;
-  }
-  .text-button {
-    top: 392px;
-    left: 32px;
-  }
-  .heroes-error {
-    top: 392px;
-    right: 32px;
-    left: auto;
-    max-width: 60%;
-  }
-  .consent {
-    height: 56px;
-    min-height: 56px;
-    margin: 24px -64px -32px;
-    padding: 16px 64px;
-  }
+.heroes-scene { position: relative; height: auto; display: grid; grid-template-columns: 3fr 6fr 3fr; gap: var(--s5); align-items: start; padding: 0; }
+.hero-cast, .hero-sheet, .hero-bookmark { position: relative; inset: auto; width: 100%; margin: 0; }
+.hero-cast { grid-column: 1; grid-row: 1; }
+.hero-sheet { grid-column: 2; grid-row: 1; height: auto; max-width: none; display: flex; flex-direction: column; gap: var(--s5); padding: var(--s6); background: var(--paper); color: var(--ink); clip-path: polygon(0 0, 96% 0, 100% 5%, 100% 100%, 0 100%); }
+.hero-bookmark { grid-column: 3; grid-row: 1; }
+.hero-cast__label, .hero-cast__list { font-family: var(--font-text); }
+.cast-person { min-height: 56px; grid-template-columns: 28px minmax(0, 1fr) 20px; padding: var(--s2) var(--s2) var(--s2) 0; border-bottom: 1px solid rgb(243 240 232 / 0.25); font-family: var(--font-text); }
+.cast-person--active, .cast-person--active:hover { padding-left: var(--s3); background: var(--acid); color: var(--ink); }
+.cast-person__copy strong { font-family: var(--font-text); font-size: 0.9375rem; font-weight: 500; letter-spacing: 0; }
+.cast-person__marker { width: 20px; height: 20px; transform: none; }
+.cast-person--active .cast-person__marker { border-color: var(--ink); background: var(--ink); }
+.add-hero.btn--secondary { min-height: 52px; border-color: rgb(243 240 232 / 0.45); font-family: var(--font-text); }
+.hero-sheet__head, .hero-sheet__fields, .photo-sheet, .appearance-field, .text-button, .heroes-error { position: static; inset: auto; width: 100%; height: auto; margin: 0; }
+.hero-sheet__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.hero-sheet__head p { font-family: var(--font-display); font-size: 1.75rem; line-height: 1; text-transform: uppercase; }
+.hero-sheet__head span { position: static; font-family: var(--font-text); font-size: 0.75rem; }
+.field label { height: auto; font-family: var(--font-text); font-size: 0.75rem; font-weight: 500; line-height: 1.4; letter-spacing: 0.12em; }
+.field input, .field textarea { margin-top: var(--s2); border: 1px solid var(--line); background: var(--field); font-family: var(--font-text); font-size: 1rem; line-height: 1.5; }
+.field input { height: 52px; padding: 0 var(--s4); }
+.field textarea { height: 112px; padding: var(--s3) var(--s4); font-size: 0.9375rem; resize: vertical; }
+.field input:focus-visible, .field textarea:focus-visible { outline: 3px solid var(--halftone); outline-offset: 2px; border-color: var(--halftone); }
+.photo-sheet { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+.photo-slot { width: 100%; height: 170px; padding: var(--s3); border: 1px solid var(--line); background: var(--paper-deep); font-family: var(--font-text); }
+.photo-slot:hover { border-color: var(--halftone); background: var(--field); }
+.photo-slot__number, .photo-slot__action { font-family: var(--font-text); }
+.photo-slot__remove { width: 44px; height: 44px; top: 0; right: 0; }
+.text-button { min-height: 44px; align-self: flex-start; font-family: var(--font-text); text-align: left; }
+.heroes-error { position: static; max-width: none; font-family: var(--font-text); line-height: 1.5; }
+.hero-bookmark__cover { width: 100%; height: auto; aspect-ratio: 2 / 3; overflow: hidden; clip-path: polygon(0 0, 90% 0, 100% 8%, 100% 100%, 0 100%); }
+.hero-bookmark__cover::after { display: none; }
+.hero-bookmark__cover :deep(picture), .hero-bookmark__cover :deep(img) { width: 100%; height: 100%; }
+.hero-bookmark__cover :deep(img) { object-fit: cover; }
+.hero-bookmark__copy { display: block; margin-top: var(--s4); }
+.hero-bookmark__copy h2 { font-family: var(--font-display); font-size: 1.75rem; }
+.consent { max-width: none; height: auto; min-height: 0; display: flex; align-items: flex-start; justify-content: flex-start; gap: var(--s3); margin: var(--s5) 0 0; padding: var(--s5) 0 0; border-top: 1px solid rgb(243 240 232 / 0.25); background: transparent; font-family: var(--font-text); font-size: 0.875rem; line-height: 1.55; }
+.consent p { display: block; }
+.consent__checkbox { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; margin-top: -8px; }
+.consent__checkbox input { width: 44px; height: 44px; border: 1px solid var(--paper); background: transparent; }
+.consent__checkbox input:checked { background: var(--acid); }
+.consent__checkbox svg { inset: 12px; width: 20px; height: 20px; color: var(--ink); }
+.consent label { white-space: normal; cursor: pointer; }
+.consent__link { min-height: 44px; display: inline-flex; align-items: center; margin-left: var(--s2); color: var(--acid); white-space: normal; }
+@media (max-width: 1100px) {
+  .heroes-scene { grid-template-columns: 1fr 2fr; padding: 0; }
+  .hero-cast { grid-column: 1; grid-row: 1; }
+  .hero-sheet { grid-column: 2; grid-row: 1 / 3; }
+  .hero-bookmark { grid-column: 1; grid-row: 2; }
+}
+@media (max-width: 760px) {
+  .heroes-scene { grid-template-columns: 1fr; gap: var(--s4); padding: 0; }
+  .hero-cast, .hero-sheet, .hero-bookmark { grid-column: 1; grid-row: auto; }
+  .hero-sheet { padding: var(--s4); gap: var(--s4); }
+  .hero-bookmark { display: grid; grid-template-columns: 96px 1fr; gap: var(--s4); align-items: center; }
+  .hero-bookmark__copy { margin-top: 0; }
+  .hero-bookmark__copy h2 { font-size: 1.5rem; }
+  .cast-person { min-height: 52px; border: 0; border-bottom: 1px solid rgb(243 240 232 / 0.25); }
+  .photo-slot { height: 120px; padding: var(--s2); }
+  .photo-slot__action { font-size: 0.6875rem; }
+  .consent { margin-top: var(--s4); padding-top: var(--s4); }
+}
+@media (max-width: 350px) {
+  .photo-sheet { gap: var(--s2); }
+  .photo-slot { height: 104px; }
+  .photo-slot__action svg { display: none; }
+}
+@media (min-width: 1024px) and (max-height: 950px) {
+  .hero-sheet { gap: var(--s3); padding: var(--s4); }
+  .hero-sheet__head p { font-size: 1.5rem; }
+  .field input { height: 48px; }
+  .field textarea { height: 80px; }
+  .photo-slot { height: 120px; }
+  .consent { margin-top: var(--s3); padding-top: var(--s3); }
+}
+@media (min-width: 1024px) and (max-height: 800px) {
+  .hero-sheet { gap: var(--s2); padding: var(--s4); }
+  .hero-sheet__head p { font-size: 1.375rem; }
+  .field textarea { height: 64px; }
+  .photo-slot { height: 100px; }
+  .photo-slot__action { gap: var(--s1); font-size: 0.6875rem; }
+  .photo-slot__action svg { width: 18px; height: 18px; }
+  .consent { font-size: 0.75rem; }
 }
 </style>

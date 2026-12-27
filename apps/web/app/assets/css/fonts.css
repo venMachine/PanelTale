@@ -1,19 +1,16 @@
-/* Self-hosted шрифты (fontsource, woff2, разбиты по unicode-range — браузер качает только нужные куски). */
-/* Сами файлы шрифтов подключены в nuxt.config.ts (css). CJK — только на /zh. */
-
-/* Запасной шрифт с подогнанными метриками, чтобы не прыгала вёрстка */
 @font-face {
-  font-family: "Golos Fallback";
+  font-family: "Plex Fallback";
   src: local("Arial");
-  size-adjust: 101%;
-  ascent-override: 92%;
+  size-adjust: 100%;
+  ascent-override: 90%;
   descent-override: 24%;
   line-gap-override: 0%;
 }
 @font-face {
-  font-family: "Dela Fallback";
-  src: local("Arial Black"), local("Arial");
-  size-adjust: 96%;
-  ascent-override: 98%;
-  descent-override: 22%;
+  font-family: "Oswald Fallback";
+  src: local("Arial Narrow"), local("Arial");
+  size-adjust: 92%;
+  ascent-override: 100%;
+  descent-override: 24%;
+  line-gap-override: 0%;
 }

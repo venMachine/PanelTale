@@ -1,5 +1,4 @@
 <script setup lang="ts">
-/** Кнопка по design-system.md. to — внутренняя ссылка, href — внешняя/якорь, иначе <button>. */
 withDefaults(
   defineProps<{
     variant?: "primary" | "secondary" | "on-ink";

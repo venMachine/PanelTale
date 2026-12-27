@@ -1,42 +1,52 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const localePath = useLocalePath();
+const root = ref<HTMLElement | null>(null);
 const titleLines = computed(() => t("hero.title").split("\n"));
 const { email, refreshMe } = useAuth();
 onMounted(() => {
   if (!email.value) void refreshMe();
 });
 const createPath = computed(() => email.value ? localePath("/account") : localePath({ name: "login", query: { next: "/account" } }));
+
+useGsapReveal(root, (gsap, rootElement) => {
+  const timeline = gsap.timeline({ defaults: { ease: "power3.out" } });
+  timeline
+    .from(rootElement.querySelectorAll(".hero__title-line"), { yPercent: 35, opacity: 0, duration: 0.6, stagger: 0.08 })
+    .from(rootElement.querySelector(".hero__art"), { x: 42, scale: 1.035, opacity: 0, duration: 0.8 }, 0.08)
+    .from(rootElement.querySelector(".hero__mini"), { rotate: -12, x: -22, opacity: 0, duration: 0.55 }, 0.38)
+    .from(rootElement.querySelector(".hero__stamp"), { scale: 0.7, rotate: 20, opacity: 0, duration: 0.45 }, 0.5);
+});
 </script>
 
 <template>
-  <section class="hero" aria-labelledby="hero-title">
-    <SiteHeader tone="ink" />
-    <div class="hero__art">
-      <picture>
-        <source media="(max-width: 1023px), (max-width: 1100px) and (max-height: 850px)" type="image/avif" srcset="/img/hero-m-480.avif 480w, /img/hero-m-800.avif 800w" sizes="100vw" />
-        <source media="(max-width: 1023px), (max-width: 1100px) and (max-height: 850px)" type="image/webp" srcset="/img/hero-m-480.webp 480w, /img/hero-m-800.webp 800w" sizes="100vw" />
-        <source type="image/avif" srcset="/img/hero-960.avif 960w, /img/hero-1440.avif 1440w, /img/hero-2048.avif 2048w" sizes="100vw" />
-        <source type="image/webp" srcset="/img/hero-960.webp 960w, /img/hero-1440.webp 1440w, /img/hero-2048.webp 2048w" sizes="100vw" />
-        <img
-          src="/img/hero-1440.webp"
-          width="2048"
-          height="1152"
-          :alt="t('hero.imageAlt')"
-          loading="eager"
-          fetchpriority="high"
-          decoding="async"
-        />
-      </picture>
-    </div>
-    <div class="container hero__content">
-      <h1 id="hero-title" class="hero__title">
-        <span v-for="(line, index) in titleLines" :key="index" class="hero__title-line" :class="`hero__title-line--${index + 1}`">{{ line }}</span>
-      </h1>
-      <p class="hero__lead">{{ t("hero.lead") }}</p>
-      <div class="hero__actions">
-        <UiButton :to="createPath">{{ t("hero.primary") }}</UiButton>
-        <UiButton href="#styles" variant="on-ink">{{ t("hero.secondary") }}</UiButton>
+  <section ref="root" class="hero" aria-labelledby="hero-title">
+    <SiteHeader tone="paper" />
+    <div class="container hero__layout">
+      <div class="hero__content">
+        <div class="hero__kicker eyebrow"><span>{{ t("hero.primary") }}</span><span>№ 001</span></div>
+        <h1 id="hero-title" class="hero__title">
+          <span v-for="(line, index) in titleLines" :key="index" class="hero__title-line" :class="`hero__title-line--${index + 1}`">{{ line }}</span>
+        </h1>
+        <p class="hero__lead">{{ t("hero.lead") }}</p>
+        <div class="hero__actions">
+          <UiButton :to="createPath">{{ t("hero.primary") }}<AppIcon name="arrow-right" :size="21" /></UiButton>
+          <UiButton href="#styles" variant="secondary">{{ t("hero.secondary") }}</UiButton>
+        </div>
+      </div>
+      <div class="hero__visual">
+        <div class="hero__art crop-frame">
+          <picture>
+            <source media="(max-width: 700px)" type="image/avif" srcset="/img/hero-m-480.avif 480w, /img/hero-m-800.avif 800w" sizes="100vw" />
+            <source media="(max-width: 700px)" type="image/webp" srcset="/img/hero-m-480.webp 480w, /img/hero-m-800.webp 800w" sizes="100vw" />
+            <source type="image/avif" srcset="/img/hero-960.avif 960w, /img/hero-1440.avif 1440w, /img/hero-2048.avif 2048w" sizes="(max-width: 700px) 100vw, 46vw" />
+            <source type="image/webp" srcset="/img/hero-960.webp 960w, /img/hero-1440.webp 1440w, /img/hero-2048.webp 2048w" sizes="(max-width: 700px) 100vw, 46vw" />
+            <img src="/img/hero-1440.webp" width="2048" height="1152" :alt="t('hero.imageAlt')" loading="eager" fetchpriority="high" decoding="async" />
+          </picture>
+          <div class="hero__caption eyebrow"><span>{{ t("hero.primary") }}</span><span>01 / 08</span></div>
+        </div>
+        <div class="hero__mini"><AppPicture name="style-manga" :widths="[320, 640]" :width="640" :height="960" sizes="150px" :alt="t('styles.imageAlt', { name: t('styles.items.manga.name') })" eager /></div>
+        <span class="hero__stamp">{{ titleLines[0] }}</span>
       </div>
     </div>
   </section>
@@ -44,310 +54,164 @@ const createPath = computed(() => email.value ? localePath("/account") : localeP
 
 <style scoped>
 .hero {
-  --hero-display: "Tenor Sans", sans-serif;
-  --hero-ui: "Onest", sans-serif;
-  position: relative;
-  isolation: isolate;
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--hero-ui);
+  background: var(--paper);
+  color: var(--ink);
 }
-.hero :deep(.site-header) {
-  background: rgb(28 27 46 / 0.88);
-  animation: hero-header 700ms 150ms ease-out both;
-}
-.hero :deep(.site-header__row) {
-  position: relative;
-  min-height: 84px;
-  border-bottom: 1px solid rgb(243 234 219 / 0.22);
-}
-.hero :deep(.logo) {
-  position: absolute;
-  left: 50%;
-  margin: 0;
-  transform: translateX(-50%);
-  font-family: "Unbounded", sans-serif;
-  font-size: 1.0625rem;
-  font-weight: 500;
-  letter-spacing: 0.035em;
-}
-.hero :deep(.nav a),
-.hero :deep(.lang a) {
-  color: var(--paper);
-  font-family: var(--hero-ui);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
-}
-.hero :deep(.lang a:not([aria-current="page"])) {
-  opacity: 0.85;
-}
-.hero__art {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  animation: hero-art 1400ms cubic-bezier(0.22, 0.7, 0.2, 1) both;
-}
-.hero__art picture {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.hero__art img {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  object-fit: cover;
-  object-position: 50% 50%;
-}
-.hero__art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(90deg, rgb(28 27 46 / 0.94) 0%, rgb(28 27 46 / 0.8) 26%, rgb(28 27 46 / 0.2) 47%, rgb(28 27 46 / 0) 64%),
-    linear-gradient(180deg, rgb(28 27 46 / 0.42) 0%, rgb(28 27 46 / 0) 22%, rgb(28 27 46 / 0) 78%, rgb(28 27 46 / 0.2) 100%);
+.hero__layout {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--gutter);
+  min-height: 700px;
+  padding-block: var(--s6) var(--s8);
 }
 .hero__content {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  width: 100%;
+  grid-column: 1 / 8;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 26px;
-  padding-block: var(--s7) var(--s8);
-  animation: hero-content 900ms 450ms ease-out both;
+  min-width: 0;
+}
+.hero__kicker {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--ink);
 }
 .hero__title {
-  max-width: 520px;
-  color: var(--paper);
-  font-family: var(--hero-display);
-  font-size: clamp(3rem, 4vw, 3.5rem);
-  font-weight: 400;
-  line-height: 1.08;
-  letter-spacing: -0.04em;
+  max-width: none;
+  margin-block: var(--s6) var(--s5);
+  font-size: clamp(4.5rem, 7.2vw, 7.125rem);
+  line-height: 0.94;
   text-wrap: initial;
 }
 .hero__title-line {
   display: block;
 }
-.hero__title-line--3 {
-  margin-left: 0;
+.hero__title-line--1 {
+  white-space: nowrap;
+}
+.hero__title-line--2 {
+  margin-left: 8%;
+  color: var(--halftone);
 }
 .hero__lead {
-  max-width: 380px;
-  color: rgb(243 234 219 / 0.84);
+  max-width: 475px;
+  margin: auto 0 var(--s5) 8%;
   font-size: 1.125rem;
-  font-weight: 400;
-  line-height: 1.65;
+  line-height: 1.55;
 }
 .hero__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s5);
-  margin-top: var(--s2);
-  font-family: var(--hero-ui);
+  gap: var(--s4);
+  margin-left: 8%;
 }
-.hero__actions :deep(.btn) {
-  font-family: var(--hero-ui);
-  font-size: 1rem;
+.hero__visual {
+  grid-column: 8 / 13;
+  position: relative;
+  min-width: 0;
+  min-height: 580px;
+}
+.hero__art {
+  position: absolute;
+  inset: 0;
+  color: var(--paper);
+  clip-path: polygon(9% 0, 100% 0, 100% 92%, 90% 100%, 0 100%, 0 9%);
+}
+.hero__art picture,
+.hero__art img {
+  width: 100%;
+  height: 100%;
+}
+.hero__art img {
+  max-width: none;
+  object-fit: cover;
+  object-position: 60% center;
+}
+.hero__art::after {
+  content: none;
+}
+.hero__caption {
+  position: absolute;
+  right: var(--s5);
+  bottom: var(--s5);
+  left: var(--s5);
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  color: var(--paper);
+}
+.hero__mini {
+  position: absolute;
+  z-index: 4;
+  top: 70px;
+  left: -58px;
+  width: 150px;
+  aspect-ratio: 2 / 3;
+  padding: 6px;
+  background: var(--paper);
+  box-shadow: 7px 7px 0 var(--ink);
+  transform: rotate(-5deg);
+}
+.hero__mini :deep(picture),
+.hero__mini :deep(img) {
+  width: 100%;
+  height: 100%;
+}
+.hero__mini :deep(img) {
+  object-fit: cover;
+}
+.hero__stamp {
+  position: absolute;
+  z-index: 5;
+  top: -14px;
+  right: -8px;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: var(--s3);
+  border-radius: 50%;
+  background: var(--acid);
+  font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-transform: uppercase;
+  transform: rotate(9deg);
 }
-.hero__actions :deep(.btn--on-ink) {
-  padding-inline: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: rgb(243 234 219 / 0.96);
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 5px;
+@media (max-width: 1100px) {
+  .hero__layout { min-height: 620px; }
+  .hero__title { font-size: clamp(3.75rem, 6.7vw, 5.5rem); }
+  .hero__visual { min-height: 520px; }
+  .hero__mini { left: -32px; width: 118px; }
 }
-.hero__actions :deep(.btn--primary):hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0 var(--ink);
-}
-.hero__actions :deep(.btn--primary):active {
-  transform: translate(4px, 4px);
-  box-shadow: none;
-}
-
-@keyframes hero-art {
-  from { clip-path: inset(0 0 100% 0); }
-  to { clip-path: inset(0); }
-}
-@keyframes hero-content {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes hero-header {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero__art,
-  .hero__content,
-  .hero :deep(.site-header) {
-    animation: none;
-  }
-}
-@media (max-width: 1024px) {
-  .hero :deep(.nav) {
-    display: none;
-  }
-  .hero :deep(.logo) {
-    position: static;
-    left: auto;
-    transform: none;
-  }
-  .hero :deep(.lang) {
-    margin-left: 0;
+@media (max-width: 700px) {
+  .hero__layout {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+    min-height: 0;
+    padding-block: var(--s5) var(--s6);
   }
   .hero__title {
-    max-width: 480px;
-    font-size: clamp(2.75rem, 5vw, 3.5rem);
+    margin-block: var(--s5) var(--s4);
+    font-size: clamp(2.75rem, 12.8vw, 3.5rem);
+    line-height: 0.96;
   }
+  .hero__title-line--2 { margin-left: 0; }
+  .hero__lead { margin: 0 0 var(--s4); font-size: 1rem; }
+  .hero__actions { display: grid; grid-template-columns: 1fr; margin-left: 0; gap: var(--s2); }
+  .hero__actions :deep(.btn) { width: 100%; }
+  .hero__visual { min-height: 390px; margin-left: 18px; }
+  .hero__mini { top: 32px; left: -20px; width: 92px; padding: 4px; box-shadow: 5px 5px 0 var(--ink); }
+  .hero__stamp { top: -18px; right: 0; width: 74px; height: 74px; padding: 9px; font-size: 0.625rem; }
+  .hero__caption { right: var(--s4); bottom: var(--s4); left: var(--s4); font-size: 0.625rem; }
 }
-
-@media (min-width: 768px) and (max-width: 1023px), (min-width: 768px) and (max-width: 1100px) and (max-height: 850px) {
-  .hero :deep(.site-header__row) {
-    min-height: 76px;
-    padding-inline: 24px;
-  }
-  .hero :deep(.logo) {
-    font-size: 1rem;
-  }
-  .hero :deep(.lang) {
-    gap: 12px;
-  }
-  .hero :deep(.nav) {
-    gap: 16px;
-    margin-left: 128px;
-  }
-  .hero__content {
-    order: 2;
-    flex: 0 0 auto;
-    justify-content: flex-start;
-    gap: 18px;
-    max-width: 680px;
-    padding-block: 32px 28px;
-  }
-  .hero__title {
-    max-width: 680px;
-    font-size: clamp(2.5rem, 6vw, 3.5rem);
-  }
-  .hero__lead {
-    max-width: 560px;
-    font-size: 1.0625rem;
-  }
-  .hero__actions {
-    gap: 16px;
-  }
-  .hero__actions :deep(.btn) {
-    min-height: 52px;
-  }
-  .hero__art {
-    position: relative;
-    inset: auto;
-    order: 3;
-    flex: 1 0 min(54svh, 560px);
-    min-height: min(54svh, 560px);
-    margin-top: 0;
-  }
-  .hero__art img {
-    object-fit: contain;
-    object-position: 50% 100%;
-  }
-  .hero__art::after {
-    background: linear-gradient(180deg, var(--ink) 0%, rgb(28 27 46 / 0) 18%);
-  }
-}
-@media (min-width: 768px) and (max-width: 1100px) and (max-height: 850px) {
-  .hero__content {
-    padding-block: 24px;
-  }
-  .hero__art {
-    flex-basis: 340px;
-    min-height: 340px;
-  }
-}
-@media (max-width: 767px) {
-  .hero :deep(.site-header__row) {
-    min-height: 68px;
-    padding-inline: 16px;
-  }
-  .hero :deep(.logo) {
-    font-size: 0.9375rem;
-  }
-  .hero :deep(.lang) {
-    gap: 12px;
-  }
-  .hero :deep(.lang a) {
-    font-size: 0.9375rem;
-  }
-  .hero__art {
-    position: relative;
-    inset: auto;
-    order: 3;
-    flex: 1 0 260px;
-    width: 100%;
-    min-height: 260px;
-    margin-top: calc(-1 * var(--s2));
-  }
-  .hero__art img {
-    object-position: 50% 100%;
-  }
-  .hero__art::after {
-    background: linear-gradient(180deg, var(--ink) 0%, rgb(28 27 46 / 0.72) 5%, rgb(28 27 46 / 0) 24%);
-  }
-  .hero__content {
-    order: 2;
-    flex: 0 0 auto;
-    justify-content: flex-start;
-    gap: var(--s2);
-    padding-block: var(--s2) var(--s3);
-    padding-inline: 16px;
-  }
-  .hero__title {
-    max-width: 100%;
-    font-size: clamp(2.375rem, 9.75vw, 2.625rem);
-    line-height: 1.03;
-    letter-spacing: -0.03em;
-  }
-  .hero__title-line--3 {
-    margin-left: 0;
-  }
-  .hero__lead {
-    max-width: 100%;
-    font-size: 1.0625rem;
-    line-height: 1.45;
-  }
-  .hero__actions {
-    width: 100%;
-    gap: var(--s1);
-    margin-top: var(--s1);
-  }
-  .hero__actions > * {
-    flex: 1 1 100%;
-  }
-  .hero__actions :deep(.btn--on-ink) {
-    min-height: 44px;
-    padding-inline: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    color: rgb(243 234 219 / 0.96);
-    font-weight: 500;
-    text-decoration: underline;
-    text-underline-offset: 5px;
-  }
+@media (max-width: 350px) {
+  .hero__visual { min-height: 340px; }
 }
 </style>

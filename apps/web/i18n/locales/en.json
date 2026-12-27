@@ -17,7 +17,7 @@
     "support": "Support"
   },
   "hero": {
-    "title": "Your story —\nin a real\ncomic book",
+    "title": "Your story:\nin a real\ncomic book",
     "lead": "We will create a personalized comic from your photos and stories and deliver it digitally",
     "primary": "Create your comic",
     "secondary": "Explore the styles",
@@ -119,12 +119,12 @@
       "addMore": "Add a character ({count} left)",
       "errors": {
         "type": "File format: JPG, PNG or WebP only",
-        "size": "File exceeds 10 MB — choose a smaller photo",
+        "size": "File exceeds 10 MB. Choose a smaller photo",
         "limit": "This character already has 3 photos",
         "consent": "To continue, please confirm photo processing consent",
         "heroes": "Fill in the character's name and add a photo or appearance description",
         "lastHero": "The book needs at least one character",
-        "network": "No server connection — your data will be saved once the connection is back"
+        "network": "No server connection. Your data will be saved once the connection is back"
       },
       "removePhoto": "Remove photo {number}"
     },
@@ -147,7 +147,7 @@
         "story_error": "Error"
       },
       "errors": {
-        "network": "No server connection — please try again",
+        "network": "No server connection. Please try again",
         "generateFailed": "Could not create the story (code: {status}). Please try again.",
         "pollFailed": "Could not get the status. Try refreshing the page.",
         "maxAttempts": "Attempt limit reached. Your data is saved.",
@@ -191,7 +191,7 @@
         "cover": "Creating the cover…",
         "page": "Creating the first page…",
         "ready": "Cover is ready (test adapter, not AI)",
-        "error": "Preview generation failed. Your data is safe — try again.",
+        "error": "Preview generation failed. Your data is safe. Try again.",
         "quotaExceeded": "The free preview limit has been reached. Your story is saved, and you have not been charged for the cover.",
         "readyLive": "Cover is ready"
       },
@@ -258,15 +258,26 @@
   },
   "examples": {
     "title": "Examples",
-    "lead": "A demo spread: one story in two styles. Your book will star your own people.",
+    "lead": "Demo: a cover and 2 story pages. A full book has at least 20 pages.",
     "cta": "Create your comic",
-    "caption": "Example",
-    "mangaAlt": "Sample manga page: two people running across a rooftop with a gift",
-    "superheroAlt": "Sample superhero page: the same two people with a gift",
-    "spreadAlt": "Sample comic-book spread with illustrated panels and character dialogue",
-    "panelCaption": "Let’s go back to where it all began.",
-    "detailCaption": "“This is for you.”",
-    "speech": "“Do you remember this day?”"
+    "open": "Read",
+    "openBook": "Read {name}",
+    "coverAlt": "Cover of {name}",
+    "books": {
+      "fairytale": {
+        "name": "Fairy tale"
+      },
+      "superhero": {
+        "name": "Superheroes"
+      }
+    },
+    "reader": {
+      "close": "Close reader",
+      "previous": "Previous page",
+      "next": "Next page",
+      "page": "Page {current} of {total}",
+      "pageAlt": "{name}. Page {current}"
+    }
   },
   "prices": {
     "title": "Prices",
@@ -410,7 +421,7 @@
         },
         {
           "heading": "CIS countries",
-          "text": "To CIS countries — Belarus (BY), Kazakhstan (KZ), Armenia (AM), Kyrgyzstan (KG), Uzbekistan (UZ), Azerbaijan (AZ), Tajikistan (TJ), Turkmenistan (TM), Moldova (MD) — shipments are sent via CDEK or Russian Post. Both formats are available: printed book and digital version."
+          "text": "To CIS countries, including Belarus (BY), Kazakhstan (KZ), Armenia (AM), Kyrgyzstan (KG), Uzbekistan (UZ), Azerbaijan (AZ), Tajikistan (TJ), Turkmenistan (TM), and Moldova (MD), shipments are sent via CDEK or Russian Post. Both formats are available: printed book and digital version."
         },
         {
           "heading": "Rest of the world",
@@ -450,7 +461,7 @@
     "loginLead": "We'll send a one-time link to your inbox. No password.",
     "emailLabel": "Email",
     "submit": "Get the link",
-    "loginError": "No server connection — please try again.",
+    "loginError": "No server connection. Please try again.",
     "sentTitle": "Link sent",
     "sentText": "If this email exists in the system, the message is on its way. The link works for 24 hours and only once.",
     "backHome": "Home",
@@ -562,7 +573,7 @@
       "cancel": "Cancel",
       "saving": "Saving…",
       "saved": "Saved",
-      "saveError": "Could not save. Your data is intact — try again.",
+      "saveError": "Could not save. Your data is intact. Try again.",
       "conflict": "The order changed elsewhere. Refresh the page and try again.",
       "notEditable": "This order version can no longer be edited.",
       "titleLabel": "Comic title",
@@ -571,7 +582,7 @@
       "storyLikes": "What do they love?",
       "storyFunny": "A funny story",
       "scenesLabel": "Key scenes",
-      "stalePreview": "The content changed — the preview needs an update",
+      "stalePreview": "The content changed. The preview needs an update",
       "editHint": "You can edit the title, character names, photos and story. Style and format are locked."
     }
   }

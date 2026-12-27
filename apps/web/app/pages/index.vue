@@ -23,35 +23,31 @@ useSeoMeta({
 </template>
 
 <style scoped>
-.home {
-  --font-display: "Tenor Sans", "Noto Sans SC", sans-serif;
-  --font-text: "Onest", "Noto Sans SC", sans-serif;
-  --fs-h1: clamp(2.5rem, 4vw, 3.5rem);
-  --fs-h2: clamp(2rem, 3.2vw, 3rem);
-  --fs-h3: clamp(1.25rem, 1.6vw, 1.5rem);
-  --frame: 1px solid var(--ink);
-}
 .home :deep(.section-head) {
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 410px);
-  align-items: end;
-  column-gap: var(--s8);
-  margin-bottom: var(--s7);
+  grid-template-columns: 3fr 6fr 3fr;
+  align-items: start;
+  column-gap: var(--gutter);
+  margin-bottom: var(--s6);
+}
+.home :deep(.section-head .section-number) {
+  padding-top: var(--s2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 .home :deep(.section-head .lead) {
-  font-size: 1.0625rem;
-  line-height: 1.65;
+  font-size: 0.9375rem;
+  line-height: 1.6;
 }
-.home :deep(h2) {
-  letter-spacing: -0.035em;
-}
-.home :deep(h3) {
-  letter-spacing: -0.02em;
-}
-@media (max-width: 767px) {
+@media (max-width: 900px) {
   .home :deep(.section-head) {
     grid-template-columns: 1fr;
-    gap: var(--s4);
-    margin-bottom: var(--s6);
+    gap: var(--s3);
+    margin-bottom: var(--s5);
+  }
+  .home :deep(.section-head .section-number) {
+    padding-top: 0;
   }
 }
 </style>

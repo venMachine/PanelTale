@@ -409,7 +409,7 @@ function onKeydown(event: KeyboardEvent) {
   padding: 7px 11px;
   border: 1px solid rgb(243 234 219 / 0.4);
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -439,7 +439,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 .occasion-stage__title-mask h2 {
   color: var(--paper);
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 48px;
   line-height: 1.08;
   letter-spacing: 0;
@@ -449,7 +449,7 @@ function onKeydown(event: KeyboardEvent) {
   max-width: none;
   margin: 16px 0 0;
   color: rgb(243 234 219 / 0.72);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -479,7 +479,7 @@ function onKeydown(event: KeyboardEvent) {
   border-radius: 0;
   background: transparent;
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 12px;
   line-height: 24px;
   text-align: left;
@@ -511,7 +511,7 @@ function onKeydown(event: KeyboardEvent) {
 .occasion-option__number {
   flex: 0 0 auto;
   color: rgb(243 234 219 / 0.6);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -519,7 +519,7 @@ function onKeydown(event: KeyboardEvent) {
   color: var(--ink-soft);
 }
 .occasion-option__name {
-  font-family: "PanelTale Garamond", "Noto Serif SC", serif;
+  font-family: var(--font-display);
   font-size: 1.375rem;
   line-height: 24px;
   letter-spacing: 0;
@@ -542,7 +542,7 @@ function onKeydown(event: KeyboardEvent) {
   gap: 8px;
   margin-top: 28px;
   color: var(--paper);
-  font-family: "PanelTale Liter", "Noto Sans SC", sans-serif;
+  font-family: var(--font-text);
   font-size: 14px;
   font-weight: 400;
   line-height: 24px;
@@ -685,46 +685,62 @@ function onKeydown(event: KeyboardEvent) {
     font-size: 1.125rem;
   }
 }
-@media (min-width: 1280px) and (max-height: 1200px) {
-  .occasion-layout {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-    align-items: stretch;
-  }
-  .occasion-photo {
-    display: flex;
-    flex-direction: column;
-  }
-  .occasion-stage {
-    display: grid;
-    flex: 1;
-    min-height: 0;
-    height: auto;
-    aspect-ratio: auto;
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .occasion-stage__art {
-    position: relative;
-    inset: auto;
-    height: 100%;
-    aspect-ratio: 640 / 961;
-  }
-  .occasion-stage__caption {
-    position: relative;
-    inset: auto;
-    grid-column: 2;
-    grid-row: 1;
-    width: auto;
-    height: 100%;
-    padding: 24px;
-  }
-  .occasion-option {
-    height: 44px;
-    padding-block: 10px;
-  }
-  .occasion-selector__note {
-    margin-top: 16px;
-  }
+@media (min-width: 1024px) {
+  .occasion-layout { display: contents; height: auto; }
+  .occasion-photo { grid-column: 1; grid-row: 1 / 3; width: 100%; max-width: none; height: calc(100vh - 300px); min-height: 450px; padding: 0; }
+  .occasion-stage { width: 100%; height: 100%; aspect-ratio: auto; clip-path: polygon(0 0, 94% 0, 100% 8%, 100% 100%, 7% 100%, 0 92%); }
+  .occasion-stage__art { inset: 0; }
+  .occasion-stage__backdrop :deep(img) { object-position: center 58%; }
+  .occasion-stage__book, .occasion-stage__foreground { display: none; }
+  .occasion-stage__chapter { display: block; top: 24px; right: auto; left: 24px; border-color: var(--acid); color: var(--acid); font-family: var(--font-text); }
+  .occasion-stage__caption { top: auto; bottom: 0; width: 100%; padding: 80px 28px 28px; justify-content: flex-end; background: linear-gradient(transparent, rgb(23 23 21 / 0.88)); }
+  .occasion-stage__title-mask h2 { font-family: var(--font-display); font-size: 3rem; font-weight: 500; text-transform: uppercase; }
+  .occasion-stage__tagline { max-width: 46ch; font-family: var(--font-text); color: var(--paper); }
+  .occasion-selector { grid-column: 2; grid-row: 2; width: 100%; max-width: none; padding: 0; }
+}
+.occasion-options { border-top: 1px solid rgb(243 240 232 / 0.35); }
+.occasion-option,
+.occasion-option:first-child,
+.occasion-option:last-child { height: 52px; min-height: 52px; grid-template-columns: minmax(0, 1fr) 26px; padding: 0 12px 0 0; border: 0; border-bottom: 1px solid rgb(243 240 232 / 0.22); font-family: var(--font-text); }
+.occasion-option:hover { padding-left: 12px; background: rgb(243 240 232 / 0.06); }
+.occasion-option--selected,
+.occasion-option--selected:hover { padding-left: 12px; background: var(--acid); color: var(--ink); }
+.occasion-option__name { font-family: var(--font-text); font-size: 0.9375rem; font-weight: 500; }
+.occasion-option__number { font-family: var(--font-display); font-size: 1rem; }
+.occasion-option--selected .occasion-option__number { color: var(--ink); }
+.occasion-option__marker { width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid rgb(243 240 232 / 0.45); background: transparent; clip-path: none; }
+.occasion-option--selected .occasion-option__marker { border-color: var(--ink); background: var(--ink); }
+.occasion-option--selected .occasion-option__marker::after { content: "✓"; color: var(--acid); font-size: 0.875rem; }
+.occasion-selector__note { margin-top: var(--s4); font-family: var(--font-text); font-size: 0.8125rem; }
+.occasion-selector__note svg { color: var(--acid); }
+@media (max-width: 1023px) {
+  .occasion-layout { display: flex; flex-direction: column; height: auto; gap: 0; }
+  .occasion-selector { order: 1; width: 100%; max-width: none; padding: 0; }
+  .occasion-photo { order: 2; width: 100%; max-width: none; margin-top: var(--s5); padding: 0; }
+  .occasion-stage { height: 260px; aspect-ratio: auto; clip-path: polygon(0 0, 95% 0, 100% 12%, 100% 100%, 6% 100%, 0 88%); }
+  .occasion-stage__art { position: absolute; inset: 0; aspect-ratio: auto; }
+  .occasion-stage__backdrop :deep(img) { object-position: center 58%; }
+  .occasion-stage__book, .occasion-stage__foreground, .occasion-stage__chapter { display: none; }
+  .occasion-stage__caption { position: absolute; inset: auto 0 0; width: 100%; min-height: 0; padding: 60px 20px 20px; justify-content: flex-end; background: linear-gradient(transparent, rgb(23 23 21 / 0.9)); }
+  .occasion-stage__caption--incoming { inset: auto 0 0; }
+  .occasion-stage__title-mask h2 { font-family: var(--font-display); font-size: 1.875rem; text-transform: uppercase; }
+  .occasion-stage__tagline { margin-top: var(--s2); font-family: var(--font-text); font-size: 0.75rem; color: var(--paper); }
+}
+@media (max-width: 760px) {
+  .occasion-option,
+  .occasion-option:first-child,
+  .occasion-option:last-child,
+  .occasion-option:hover { height: 52px; min-height: 52px; padding: 0 8px 0 0; border-bottom: 1px solid rgb(243 240 232 / 0.22); }
+  .occasion-option--selected,
+  .occasion-option--selected:hover { padding-left: 12px; }
+  .occasion-option__number { display: block; }
+  .occasion-option__name { font-size: 0.875rem; }
+  .occasion-selector__note { margin-top: var(--s3); }
+  .occasion-stage { height: 220px; }
+}
+@media (min-width: 1024px) and (max-height: 800px) {
+  .occasion-photo { height: calc(100vh - 240px); min-height: 400px; }
+  .occasion-option, .occasion-option:first-child, .occasion-option:last-child { height: 44px; min-height: 44px; }
+  .occasion-selector__note { margin-top: var(--s2); }
 }
 </style>

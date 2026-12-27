@@ -101,7 +101,7 @@ function createAdminHarness(authOverrides: Record<string, unknown> = {}) {
 
 describe("admin UI", () => {
   it("renders an unpaid draft without price fields", () => {
-    expect(loadMoneyFormatter()(null, null)).toBe("—");
+    expect(loadMoneyFormatter()(null, null)).toBe("Нет данных");
   });
   it("loads operational data through authenticated admin endpoints", () => {
     expect(source).not.toContain("refreshMe");

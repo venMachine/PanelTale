@@ -77,33 +77,12 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.verify-page {
-  min-height: 100vh;
-  background: var(--paper);
-}
-.verify {
-  display: flex;
-  justify-content: center;
-  padding-top: clamp(48px, 8vw, 96px);
-}
-.verify__card {
-  display: grid;
-  gap: var(--s6);
-  justify-items: start;
-  width: min(100%, 460px);
-  padding: clamp(24px, 4vw, 40px);
-  border: 1px solid rgb(28 27 46 / 0.58);
-  background: var(--paper);
-}
-.verify__card h1 {
-  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
-  letter-spacing: -0.04em;
-}
-.verify__card :deep(.btn) {
-  width: 100%;
-  height: auto;
-  padding-block: 14px;
-  white-space: normal;
-  text-align: center;
-}
+.verify-page { min-height: 100vh; background: var(--paper); }
+.verify { display: flex; justify-content: center; padding-top: clamp(48px, 8vw, 96px); }
+.verify__card { display: grid; gap: var(--s6); justify-items: start; width: min(100%, 620px); padding: clamp(24px, 4vw, 48px) 0; border-top: 2px solid var(--ink); background: var(--paper); }
+.verify__card h1 { font-size: clamp(2.5rem, 4vw, 4rem); letter-spacing: -0.035em; }
+.verify__card h1[aria-busy="true"]::after { content: ""; display: block; width: 160px; height: 3px; margin-top: var(--s5); background: var(--vermilion); animation: verify-line 900ms ease-in-out infinite alternate; }
+.verify__card :deep(.btn) { width: 100%; height: auto; min-height: 52px; padding-block: 14px; white-space: normal; text-align: center; }
+@keyframes verify-line { from { transform: scaleX(0.25); transform-origin: left; } to { transform: scaleX(1); transform-origin: left; } }
+@media (prefers-reduced-motion: reduce) { .verify__card h1[aria-busy="true"]::after { animation: none; transform: none; } }
 </style>

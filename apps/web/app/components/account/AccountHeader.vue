@@ -12,7 +12,7 @@ const languages = [
 
 <template>
   <header class="pt-account-header account__head">
-    <NuxtLink :to="localePath('/')" class="pt-account-logo" aria-label="PanelTale">PanelTale</NuxtLink>
+    <NuxtLink :to="localePath('/')" class="pt-account-logo logo" aria-label="PanelTale">PanelTale</NuxtLink>
     <div class="pt-account-header__nav">
       <nav class="pt-account-langs" :aria-label="t('nav.language')">
         <a
